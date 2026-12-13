@@ -24,6 +24,9 @@ Oyun bir giriş ekranıyla açılır (Yeni Oyun / Çıkış). Ardından sınıf 
 | X | Light Burst: çevredeki düşmanlara yıldırım |
 | Z | Guardian Aura: daha az hasar al, yakındaki düşmanları kendine çek |
 | L | Test: tüm yeteneklerin seviyesini 1 artır (5'ten sonra 1'e döner) |
+| O | Test: Ocak seviyesini değiştir (1-6), köy ve çevresi yeniden kurulur |
+| N | Test: zamanı 40 kat hızlandır / normale döndür |
+| B | Test: saati 6 saat ileri al |
 | R | Öldükten sonra yeniden başla |
 | Esc | Ana menüye dön |
 
@@ -44,3 +47,23 @@ Yeteneklerin seviye tabloları `scripts/skill_data.gd` dosyasında. Denge ayarı
 - `scripts/enemy.gd` – düşman yapay zekası (kovala → hazırlan → vur)
 - `scripts/top_down_camera.gd` – takip kamerası ve sarsıntı
 - `scripts/hud.gd` – arayüz
+
+## Açık dünya ve ilk köy (`scripts/world/`)
+Oyun artık arenada değil, açık dünyanın ortasındaki **Ocak Köyü**'nde başlar. Köyün içi güvenlidir; kapılardan Kül Ovası'na çıkınca Solgunluk yaratıkları dalga dalga gelir.
+
+- **Parçalar (chunk):** Dünya 64 m'lik karelere bölünür; oyuncunun çevresindeki 3x3 parça yüklenir, uzaklaşanlar kaldırılır. Şimdilik dünya 7x7 parça (yaklaşık 450 m), kenarı kalın sis ve görünmez duvar.
+- **Bölgeler:** `world_map.gd` içindeki `REGIONS` parça koordinatını el yapımı bir sahneye bağlar. Köy `world/regions/hearth_village.tscn`. Yeni bir biyom ya da yer eklemek için yeni bir bölge sahnesi yapıp buraya eklemek yeterli. Bölgesi olmayan parçalar biyomun dolgu kurallarıyla süslenir (`wild_chunk.gd`: yanmış tarlalar, ölü ağaçlar, kayalar, kırık çitler, terk edilmiş çiftlik evleri).
+- **Yollar:** Köyün kuzey (mezarlık), doğu (Fısıltılı Orman) ve güney (çiftlikler) kapılarından dünyaya uzanır.
+- **Ocak seviyesi (1-6):** Köy hikâyedeki aşamalara göre büyür: Kamp → Ahşap köy → Tapınak ve Pazar → Taş kasaba → Işık şehri. Yapıların yerleri sabittir, her seviyede yeni hâlleri kurulur. Seviye arttıkça sis geri çekilir, kül ovası yeşerir.
+- **Gün/gece:** 8 dakikada bir tam gün. Geceleri Ocak, fenerler ve pencereler yanar, sis koyulaşır.
+- **Önizleme:** `world_preview.tscn` köyü oyuncusuz, yukarıdan gösterir (fareyle kaydır, tekerlekle yakınlaş).
+
+| Dosya | İş |
+|---|---|
+| `scripts/world/world.gd` | Işık, gün/gece, parça akışı, köy güvenli alanı, sağ üstteki saat |
+| `scripts/world/world_map.gd` | Parça ızgarası, bölge kaydı, biyomlar, yollar, zemin rengi |
+| `scripts/world/wild_chunk.gd` | Parça zemini, Kül Ovası dolgusu, Solgunluk sisi |
+| `scripts/world/day_night.gd` | Gün/gece döngüsü |
+| `scripts/world/regions/hearth_village.gd` | Ocak Köyü: Ocak, tapınak, yapı yerleri, sur, fenerler |
+| `scripts/world/village_buildings.gd` | Köy yapılarının seviye seviye modelleri |
+| `scripts/world/mesh_kit.gd` | Ortak malzeme ve şekil yardımcıları |
