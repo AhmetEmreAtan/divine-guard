@@ -109,6 +109,11 @@ var skill_order: Array = []
 var skill_levels := {}
 var skill_cooldowns := {}
 var speed_timer := 0.0
+## Yavaşlatma (Yas Tutan'ın ağıt halkası): süre dolana kadar hız çarpanı.
+var slow_timer := 0.0
+var slow_mult := 1.0
+## Ruhlar (is_spirit) yeteneklerden gelen ışıktan bu kadar fazla hasar alır (Fısıltılı Orman).
+const SPIRIT_LIGHT_BONUS := 0.25
 var aura_timer := 0.0
 var shield_timer := 0.0
 var shield_hp := 0.0
@@ -240,6 +245,9 @@ func _physics_process(delta: float) -> void:
 	else:
 		var move_mul: float = _attack["move"] if not _attack.is_empty() else 1.0
 		var target_vel := move_dir * move_speed * move_mul * (1.0 + (_speed_bonus if speed_timer > 0.0 else 0.0) + (0.2 if _rush_timer > 0.0 else 0.0)) * (MOUNT_SPEED if mounted else 1.0)
+		if slow_timer > 0.0:
+			slow_timer -= delta
+			target_vel *= slow_mult
 		velocity.x = move_toward(velocity.x, target_vel.x, ACCEL * delta)
 		velocity.z = move_toward(velocity.z, target_vel.z, ACCEL * delta)
 	velocity.y = 0.0
@@ -529,10 +537,12 @@ func on_kill() -> void:
 
 
 ## Tüm oyuncu hasarı buradan geçer: seviye çarpanı, kritik vuruş ve hasar sayısı.
-func deal_damage(enemy: Node, amount: float, dir: Vector3, knock := 1.0, mult := 1.0) -> void:
+func deal_damage(enemy: Node, amount: float, dir: Vector3, knock := 1.0, mult := 1.0, from_skill := false) -> void:
 	if not is_instance_valid(enemy) or not enemy.is_in_group("enemies"):
 		return
 	var dmg := amount * damage_mult() * mult
+	if from_skill and enemy.get("is_spirit"):
+		dmg *= 1.0 + SPIRIT_LIGHT_BONUS
 	if has_virtue("adalet", 2) and enemy.has_method("hp_ratio") and enemy.hp_ratio() < 0.3:
 		dmg *= 1.2
 	var crit := randf() < crit_chance()
@@ -696,6 +706,7 @@ func _spawn_projectile(dir: Vector3, dmg: float, s: Dictionary, knock: float, co
 	p.shape = s.get("shape", "orb")
 	p.size = s.get("size", 0.22)
 	p.color = accent.lightened(0.35) if col.a == 0.0 else col
+	p.from_skill = col.a != 0.0  # yetenek mermileri kendi rengini verir, temel saldırılar vermez
 	p.position = _shot_origin(dir)
 	get_parent().add_child(p)
 
@@ -954,6 +965,12 @@ func use_potion() -> void:
 		_solace_timer = 4.0
 	FX.ring(get_parent(), global_position, Color(1.0, 0.35, 0.4, 0.7), 1.4, 0.5, true)
 	inventory_changed.emit()
+
+
+## Yavaşlatma uygula (en güçlüsü geçerli olur).
+func apply_slow(mult: float, time: float) -> void:
+	slow_mult = mult if slow_timer <= 0.0 else minf(slow_mult, mult)
+	slow_timer = maxf(slow_timer, time)
 
 
 func refill_potions() -> void:
@@ -1278,7 +1295,7 @@ func _cast(id: String) -> bool:
 				FX.float_text(root, e.global_position, "HÜKÜM", Color(0.9, 0.7, 1.0))
 				e.take_hit(e.hp + 1.0, dir.normalized() * 2.0, true)
 			else:
-				deal_damage(e, st["damage"], dir.normalized(), 1.5)
+				deal_damage(e, st["damage"], dir.normalized(), 1.5, 1.0, true)
 			if camera and camera.has_method("shake"):
 				camera.shake(0.35)
 	return true
@@ -1336,7 +1353,7 @@ func _light_burst(damage: float, radius: float) -> void:
 		if to.length() > radius + enemy.radius:
 			continue
 		FX.bolt(get_parent(), enemy.global_position)
-		deal_damage(enemy, damage, to.normalized() if to.length() > 0.01 else facing)
+		deal_damage(enemy, damage, to.normalized() if to.length() > 0.01 else facing, 1.0, 1.0, true)
 		hit_any = true
 	if camera and camera.has_method("shake"):
 		camera.shake(0.35 if hit_any else 0.15)

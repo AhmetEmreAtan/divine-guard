@@ -48,8 +48,17 @@ Solgunluk yalnızca ölüleri kaldırır. Bütün düşmanların ve oyuncunun y�
 
 **Uyarılar (Arkham tarzı):** her saldırıdan önce düşmanın başında şimşek çıkar. Beyaz = normal saldırı (vurarak bozabilir ya da atılabilirsin), kırmızı = bozulmaz saldırı (kül devi, boss, tazı sıçraması; atıl), sarı = menzilli (yerde gideceği çizgi de görünür). Düşmanları oyundaki açıyla görmek için `enemy_preview.tscn` sahnesini aç.
 
+## Fısıltılı Orman (doğu)
+Köyün doğu yolunu ~100 m izleyince Fısıltılı Orman başlar: koyu ağaçlar, ölü beyaz ağaçlar, ışıyan mantarlar ve ovadan koyu bir ruh sisi. Buradaki dalgalar ova dalgalarından bir kademe zordur. Ruhlar, sınıf **yeteneklerinin** ışığından %25 fazla hasar alır.
+- **Fısıltı:** görünmez yaklaşır (yerde soluk ayak izleri), arkanda belirip vurur; görünmezken vurulamaz, görünürken kırılgandır.
+- **Kök Ölüsü:** ağaca gömülü ceset; yavaş ve bozulmaz, yerden kök fırlatır (kırmızı daire); sırtından vurunca çok hasar alır.
+- **Hayalet Avcı:** uzun sarı çizgiyle seni işaretler, güçlü tek ok atar.
+- **Yas Tutan:** ağıdı yakındaki ruhları hızlandırır, ayağının dibine seni yavaşlatan sarı halka bırakır; vurunca ağıdı bozulur.
+- **Kuzgun Ruhları:** sürüyle havada döner, beyaz uyarıyla dalış yapar.
+- **Ağlayan Ana** (ormanda her 5. dalga): kırmızı çığlık konisi, sisin içinde kaybolup başka yerde belirir, Fısıltı çağırır.
+
 ## Zindanlar
-Köyün kuzeyindeki mezarlıkta, yolun batısında taş bir mahzen kapısı var: **[E] Unutulmuş Mahzen'e in**. İçeri girince açık dünya kaldırılıp ayrı bir harita yüklenir. Mahzende 6 oda kuzeye doğru sıralanır: odaya girince arkandaki kapı kapanır, düşmanlar iki dalga hâlinde gelir, oda temizlenince kapılar açılır. Son odada **Solgun Başrahip Morvan** (ışık küresi yelpazesi, yakına gelene kemik halkası, canı azaldıkça ölü çağırır) bekler; yenilince sandıktan 40 Kül özü çıkar ve yüzeye dönüş ışığı belirir. İlk odadaki merdivenden her an yüzeye çıkabilirsin. Zindanda ölürsen Ocak'ta uyanırsın. Kod: `scripts/dungeon/` (`dungeon_manager.gd` giriş ve geçiş, `crypt.gd` harita ve odalar); yeni zindan = `world_map.gd` içindeki `DUNGEONS` listesine giriş + yeni bir harita betiği.
+Köyün kuzeyindeki mezarlıkta, yolun batısında taş bir mahzen kapısı var: **[E] Unutulmuş Mahzen'e in**. İçeri girince açık dünya kaldırılıp ayrı bir harita yüklenir. Mahzende 6 oda kuzeye doğru sıralanır: odaya girince arkandaki kapı kapanır, düşmanlar iki dalga hâlinde gelir, oda temizlenince kapılar açılır. Son odada **Solgun Başrahip Morvan** (ışık küresi yelpazesi, yakına gelene kemik halkası, canı azaldıkça ölü çağırır) bekler; yenilince sandıktan 40 Kül özü çıkar ve yüzeye dönüş ışığı belirir. İlk odadaki merdivenden her an yüzeye çıkabilirsin. Zindanda ölürsen Ocak'ta uyanırsın. Ormanda doğu yolunun kuzeyinde **Kovuk Ağacı** var: dev ölü ağacın kökleri arasında 6 oda, sonunda **Sessiz Bekçi** (görünmez yaklaşır, belirince çevresini biçer, Fısıltı çağırır), sandıkta 60 Kül özü. Kod: `scripts/dungeon/` (`dungeon_manager.gd` giriş ve geçiş, `crypt.gd` harita, odalar ve iki zindanın verileri `DATA`); yeni zindan = `world_map.gd` içindeki `DUNGEONS` listesine giriş + `crypt.gd` `DATA` içine odalar.
 
 ## Dosyalar
 - `menu.tscn`, `scripts/menu.gd`: giriş ve sınıf seçme ekranı (açılış sahnesi)
