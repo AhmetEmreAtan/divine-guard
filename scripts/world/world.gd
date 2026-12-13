@@ -87,11 +87,11 @@ func _build_bounds() -> void:
 		var cs := CollisionShape3D.new()
 		var box := BoxShape3D.new()
 		var horizontal := i < 2
-		box.size = Vector3(h * 2 + 4, 4, 2) if horizontal else Vector3(2, 4, h * 2 + 4)
+		box.size = Vector3(h * 2 + 4, 60, 2) if horizontal else Vector3(2, 60, h * 2 + 4)  # zıplayarak aşılmasın
 		cs.shape = box
 		body.add_child(cs)
 		var sgn := 1.0 if i % 2 == 0 else -1.0
-		body.position = Vector3(0, 2, sgn * (h - 20)) if horizontal else Vector3(sgn * (h - 20), 2, 0)
+		body.position = Vector3(0, 30, sgn * (h - 20)) if horizontal else Vector3(sgn * (h - 20), 30, 0)
 		add_child(body)
 
 
