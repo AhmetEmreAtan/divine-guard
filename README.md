@@ -25,7 +25,7 @@ Oyun bir giriş ekranıyla açılır. Kayıt varsa **Devam et** (Enter) en üstt
 | E | Ocak'ta: kristal parçasını sun / iksirleri doldur. Köylülerle konuş |
 | G | Ocak'ta: iksir kapasitesi +1. Mira'nın yanında: Şafak Dişi'ni bile |
 | V | Kül Kısrak'a bin / in (ilk Mezar Bekçisi'nden sonra) |
-| T | Yetenek paneli (yetenek puanı harca) |
+| T | Karakter ağacı: Nitelikler, Yetenekler, Erdemler (Tab sekme, 1-4 puan harca) |
 | L | Test: +1 karakter seviyesi |
 | O / N / B | Test: Ocak seviyesi, hızlı zaman, +6 saat |
 | Esc | Kaydedip ana menüye dön |
@@ -34,7 +34,9 @@ Oyun bir giriş ekranıyla açılır. Kayıt varsa **Devam et** (Enter) en üstt
 Köyden çık, Kül Ovası'nda dalgalarla savaş. Düşmanlar deneyim ve **Kül özü** bırakır. Her 5. dalgada bölgenin komutanı **Mezar Bekçisi** gelir (kırmızı daireyle uyarıp yere vurur, iskelet çağırır) ve **Şafak Kristali parçası** düşürür. Parçayı Ocak'a sun: Ocak seviyesi artar, köy büyür, sis çekilir. Kül özüyle Mira'da silahını biler, Ocak'ta iksir kapasiteni artırırsın. Ölünce Ocak'ta uyanırsın; deneyim kalır, taşınan Kül özünün yarısı kaybolur. Oyun kendini otomatik kaydeder (web'de tarayıcıda kalır).
 
 ## Sınıflar
-Saldırı ve nitelik sayıları `scripts/attack_data.gd`, yetenek seviye tabloları `scripts/skill_data.gd` dosyasında (tasarım belgesindeki taslak değerler). Denge için yalnızca oradaki sayıları değiştirmek yeterli.
+Saldırı ve nitelik sayıları `scripts/attack_data.gd`, yetenek seviye tabloları `scripts/skill_data.gd`, karakter ağacı (nitelikler, erdemler, puan oranları) `scripts/tree_data.gd` dosyasında (taslak değerler).
+
+**Karakter ağacı:** her seviyede 3 nitelik puanı (Güç, Dayanıklılık, Çeviklik, İrade) ve 1 yetenek puanı; her 2 seviyede 1 erdem puanı. Erdemler (Cesaret, Merhamet, Adalet, Sabır) Alden'in kişiliğidir: her dalda Sv 2/6/12'de açılan 3 pasif, toplam 10 puanla hepsi alınamaz. Ocak'ta Kül özü karşılığı tüm puanlar sıfırlanabilir. Denge için yalnızca oradaki sayıları değiştirmek yeterli.
 
 ## Düşmanlar (Kül Ovası)
 Solgunluk yalnızca ölüleri kaldırır. İskelet savaşçı, iskelet okçu (mesafe korur, ok atar; 2. dalgadan), **Kül Tazısı** sürüsü (2. dalgadan çift dalgalarda; etrafında döner, kırmızı çizgiyle uyarıp sıçrar), **leş faresi** sürüsü (3. dalgadan), **Solgun Rahip** (3. dalgadan; uzakta durur, iskelet kemik yığınlarını diriltir, dostlarına kemik kalkanı verir, ışık küresi atar; vurunca büyüsü bozulur), kül devi (4. dalgadan), komutan Mezar Bekçisi (her 5. dalga).
@@ -46,6 +48,7 @@ Solgunluk yalnızca ölüleri kaldırır. İskelet savaşçı, iskelet okçu (me
 - `scripts/main.gd`: dalgalar, ganimet, Ocak etkileşimi, köylüler, ölüm/uyanma, kayıt
 - `scripts/player.gd`: hareket, saldırılar, yetenekler, seviye, iksir, binek
 - `scripts/attack_data.gd`, `scripts/skill_data.gd`, `scripts/class_data.gd`: sınıf verileri
+- `scripts/tree_data.gd`: karakter ağacı verileri
 - `scripts/enemy.gd`, `scripts/enemy_model.gd`, `scripts/enemy_arrow.gd`: düşmanlar
 - `scripts/projectile.gd`, `scripts/area_effect.gd`, `scripts/fx.gd`: mermiler, alan hasarı, efektler
 - `scripts/loot.gd`, `scripts/save_game.gd`, `scripts/mount_model.gd`: ganimet, kayıt, binek

@@ -18,6 +18,7 @@ const FX := preload("res://scripts/fx.gd")
 const Projectile := preload("res://scripts/projectile.gd")
 const AreaEffect := preload("res://scripts/area_effect.gd")
 const MountModel := preload("res://scripts/mount_model.gd")
+const TreeData := preload("res://scripts/tree_data.gd")
 const MOUNT_SPEED := 1.9  # binekteyken hız çarpanı (T)
 const MOUNT_SAFE_DIST := 8.0  # bu mesafede düşman varken bineğe binilmez (binekler savaşmaz)
 
@@ -41,6 +42,17 @@ var facing := Vector3.FORWARD
 var level := 1
 var xp := 0
 var skill_points := 0
+
+# Karakter ağacı (TreeData): harcanmamış puan = kazanılan - harcanan
+var attrs := {"guc": 0, "dayaniklilik": 0, "ceviklik": 0, "irade": 0}
+var virtues := {"cesaret": 0, "merhamet": 0, "adalet": 0, "sabir": 0}  # her dalda alınan düğüm sayısı (0-3)
+var near_hearth := false  # main ayarlar: puan sıfırlama Ocak'ta
+var _base_hp := 100.0
+var _base_speed := 7.0
+var _base_crit := 0.05
+var _rush_timer := 0.0  # Kan Ateşi
+var _solace_timer := 0.0  # Teselli
+var _calm_t := 0.0  # Sükûnet: saldırmadan geçen süre
 
 # Taşınanlar: Kül özü (düşmanlardan), Şafak Kristali parçası (komutandan), can iksiri
 var ash := 0
@@ -113,10 +125,11 @@ func _ready() -> void:
 		class_id = "kutsal_savasci"
 	accent = ClassData.CLASSES[class_id]["color"]
 	var st: Dictionary = AttackData.STATS[class_id]
-	max_health = st["hp"]
+	_base_hp = st["hp"]
+	_base_speed = st["speed"]
+	_base_crit = st["crit"]
+	recalc_stats()
 	health = max_health
-	move_speed = st["speed"]
-	base_crit = st["crit"]
 	_combo_table = AttackData.ATTACKS[class_id]["combo"]
 	_heavy_table = AttackData.ATTACKS[class_id]["heavy"]
 	heavy_cooldown = AttackData.ATTACKS[class_id]["heavy_cd"]
@@ -174,6 +187,12 @@ func _physics_process(delta: float) -> void:
 	_combo_timer = max(_combo_timer - delta, 0.0)
 	_invuln = max(_invuln - delta, 0.0)
 	_potion_cd = max(_potion_cd - delta, 0.0)
+	_rush_timer = max(_rush_timer - delta, 0.0)
+	_solace_timer = max(_solace_timer - delta, 0.0)
+	if _attack.is_empty():
+		_calm_t += delta
+	else:
+		_calm_t = 0.0 if _attack_hit_done else _calm_t
 	_update_skills(delta)
 	if Input.is_action_just_pressed("potion_1"):
 		use_potion()
@@ -193,14 +212,14 @@ func _physics_process(delta: float) -> void:
 	if Input.is_action_just_pressed("dash") and _dash_cd <= 0.0:
 		dismount()
 		_start_dash(move_dir.normalized() if move_dir.length() > 0.1 else facing, DASH_SPEED, DASH_TIME)
-		_dash_cd = DASH_COOLDOWN
+		_dash_cd = DASH_COOLDOWN * (0.8 if has_virtue("sabir", 1) else 1.0)
 
 	if _dash_timer > 0.0:
 		_dash_timer -= delta
 		velocity = _dash_dir * _dash_speed
 	else:
 		var move_mul: float = _attack["move"] if not _attack.is_empty() else 1.0
-		var target_vel := move_dir * move_speed * move_mul * (1.0 + (_speed_bonus if speed_timer > 0.0 else 0.0)) * (MOUNT_SPEED if mounted else 1.0)
+		var target_vel := move_dir * move_speed * move_mul * (1.0 + (_speed_bonus if speed_timer > 0.0 else 0.0) + (0.2 if _rush_timer > 0.0 else 0.0)) * (MOUNT_SPEED if mounted else 1.0)
 		velocity.x = move_toward(velocity.x, target_vel.x, ACCEL * delta)
 		velocity.z = move_toward(velocity.z, target_vel.z, ACCEL * delta)
 	velocity.y = 0.0
@@ -304,11 +323,112 @@ func _enemy_near_aim(max_dist: float) -> Node3D:
 # ---------------------------------------------------------------- Hasar
 
 func damage_mult() -> float:
-	return (1.0 + AttackData.DMG_PER_LEVEL * (level - 1)) * (1.0 + WEAPON_BONUS * weapon_level)
+	var m: float = (1.0 + AttackData.DMG_PER_LEVEL * (level - 1)) * (1.0 + WEAPON_BONUS * weapon_level)
+	m *= 1.0 + TreeData.ATTRS["guc"]["per"]["damage"] * attrs["guc"]
+	if has_virtue("cesaret", 1) and health < max_health * 0.35:
+		m *= 1.15
+	return m
 
 
 func crit_chance() -> float:
 	return base_crit + (_crit_bonus if crit_timer > 0.0 else 0.0)
+
+
+# ---------------------------------------------------------------- Karakter ağacı
+
+func has_virtue(branch: String, rank: int) -> bool:
+	return virtues.get(branch, 0) >= rank
+
+
+func attr_points() -> int:
+	var spent := 0
+	for k in attrs:
+		spent += attrs[k]
+	return TreeData.attr_points_total(level) - spent
+
+
+func virtue_points() -> int:
+	var spent := 0
+	for k in virtues:
+		spent += virtues[k]
+	return TreeData.virtue_points_total(level) - spent
+
+
+## Nitelik ve erdemlerden türeyen değerleri yeniden hesaplar (can oranı korunur).
+func recalc_stats() -> void:
+	var ratio := health / max_health if max_health > 0.0 else 1.0
+	max_health = _base_hp + AttackData.HP_PER_LEVEL * (level - 1) + TreeData.ATTRS["dayaniklilik"]["per"]["hp"] * attrs["dayaniklilik"]
+	health = clampf(max_health * ratio, 1.0, max_health)
+	var c: Dictionary = TreeData.ATTRS["ceviklik"]["per"]
+	move_speed = _base_speed * (1.0 + c["speed"] * attrs["ceviklik"])
+	base_crit = _base_crit + c["crit"] * attrs["ceviklik"] + (0.05 if has_virtue("adalet", 3) else 0.0)
+	health_changed.emit(health, max_health)
+
+
+func cooldown_mult() -> float:
+	var m: float = 1.0 - TreeData.ATTRS["irade"]["per"]["cooldown"] * attrs["irade"]
+	if has_virtue("sabir", 3):
+		m -= 0.1
+	return maxf(m, TreeData.COOLDOWN_FLOOR)
+
+
+func spend_attr(id: String) -> bool:
+	if attr_points() <= 0 or not attrs.has(id) or attrs[id] >= TreeData.ATTR_MAX:
+		return false
+	attrs[id] += 1
+	recalc_stats()
+	return true
+
+
+## Erdem dalında sıradaki düğümü alabilir mi? "" = evet, değilse nedeni.
+func virtue_block(branch: String) -> String:
+	var r: int = virtues[branch]
+	if r >= 3:
+		return "tamam"
+	if level < TreeData.TIER_LEVEL[r]:
+		return "Sv %d" % TreeData.TIER_LEVEL[r]
+	if virtue_points() <= 0:
+		return "puan yok"
+	return ""
+
+
+func spend_virtue(branch: String) -> bool:
+	if not virtues.has(branch) or virtue_block(branch) != "":
+		return false
+	virtues[branch] += 1
+	recalc_stats()
+	return true
+
+
+func reset_cost() -> int:
+	return TreeData.RESET_ASH_PER_LEVEL * level
+
+
+## Ocak'ta Kül özü karşılığı nitelik, erdem ve yetenek puanlarını geri verir.
+func reset_tree() -> bool:
+	if not near_hearth or ash < reset_cost():
+		return false
+	ash -= reset_cost()
+	for k in attrs:
+		attrs[k] = 0
+	for k in virtues:
+		virtues[k] = 0
+	for i in skill_order.size():
+		var id: String = skill_order[i]
+		if skill_levels[id] > 1:
+			skill_points += skill_levels[id] - 1
+			skill_levels[id] = 1
+	recalc_stats()
+	inventory_changed.emit()
+	return true
+
+
+## main çağırır: bir düşman öldü.
+func on_kill() -> void:
+	if has_virtue("cesaret", 2):
+		_rush_timer = 2.0
+	if has_virtue("merhamet", 3):
+		heal(3.0)
 
 
 ## Tüm oyuncu hasarı buradan geçer: seviye çarpanı, kritik vuruş ve hasar sayısı.
@@ -316,9 +436,13 @@ func deal_damage(enemy: Node, amount: float, dir: Vector3, knock := 1.0, mult :=
 	if not is_instance_valid(enemy) or not enemy.is_in_group("enemies"):
 		return
 	var dmg := amount * damage_mult() * mult
+	if has_virtue("adalet", 2) and enemy.has_method("hp_ratio") and enemy.hp_ratio() < 0.3:
+		dmg *= 1.2
 	var crit := randf() < crit_chance()
 	if crit:
-		dmg *= AttackData.CRIT_MULT
+		dmg *= AttackData.CRIT_MULT + (0.35 if has_virtue("adalet", 3) else 0.0)
+		if has_virtue("adalet", 1):
+			heal(2.0)
 	enemy.take_hit(dmg, dir * knock, crit)
 
 
@@ -388,10 +512,15 @@ func _update_attack(delta: float) -> void:
 
 ## Işık Adımı'ndan sonraki ilk saldırının ek hasarı (bir kez kullanılır).
 func _consume_step_bonus() -> float:
+	var m := 1.0
+	if has_virtue("sabir", 2) and _calm_t >= 1.2:
+		m *= 1.3
+		FX.ring(get_parent(), global_position, Color(0.55, 0.75, 1.0, 0.6), 1.2, 0.2)
+	_calm_t = 0.0
 	if step_timer > 0.0:
 		step_timer = 0.0
-		return 1.0 + _step_bonus
-	return 1.0
+		m *= 1.0 + _step_bonus
+	return m
 
 
 func _deal_hit(a: Dictionary) -> void:
@@ -649,6 +778,10 @@ func take_damage(amount: float, from_dir: Vector3) -> void:
 		dismount()
 	if aura_timer > 0.0:
 		amount *= 1.0 - _aura_reduction
+	if has_virtue("cesaret", 3) and health < max_health * 0.35:
+		amount *= 0.8
+	if _solace_timer > 0.0:
+		amount *= 0.75
 	# Işık Kalkanı önce hasarı emer
 	if shield_timer > 0.0 and shield_hp > 0.0:
 		var absorbed: float = min(shield_hp, amount)
@@ -696,7 +829,9 @@ func use_potion() -> void:
 		return
 	potions -= 1
 	_potion_cd = POTION_CD
-	heal(max_health * POTION_HEAL)
+	heal(max_health * POTION_HEAL * (1.25 if has_virtue("merhamet", 1) else 1.0))
+	if has_virtue("merhamet", 2):
+		_solace_timer = 4.0
 	FX.ring(get_parent(), global_position, Color(1.0, 0.35, 0.4, 0.7), 1.4, 0.5, true)
 	inventory_changed.emit()
 
@@ -732,6 +867,7 @@ func save_state() -> Dictionary:
 		"class_id": class_id, "level": level, "xp": xp, "skill_points": skill_points,
 		"skill_levels": skill_levels.duplicate(), "ash": ash, "shards": shards,
 		"potion_max": potion_max, "has_mount": has_mount, "weapon_level": weapon_level,
+		"attrs": attrs.duplicate(), "virtues": virtues.duplicate(),
 	}
 
 
@@ -752,7 +888,18 @@ func load_state(d: Dictionary) -> void:
 	potions = potion_max
 	has_mount = bool(d.get("has_mount", false))
 	weapon_level = clampi(int(d.get("weapon_level", 0)), 0, WEAPON_MAX)
-	max_health = AttackData.STATS[class_id]["hp"] + AttackData.HP_PER_LEVEL * (level - 1)
+	var sa: Dictionary = d.get("attrs", {})
+	for k in attrs:
+		attrs[k] = clampi(int(sa.get(k, 0)), 0, TreeData.ATTR_MAX)
+	var sv: Dictionary = d.get("virtues", {})
+	for k in virtues:
+		virtues[k] = clampi(int(sv.get(k, 0)), 0, 3)
+	if attr_points() < 0 or virtue_points() < 0:  # bozuk kayıt: puanları geri ver
+		for k in attrs:
+			attrs[k] = 0
+		for k in virtues:
+			virtues[k] = 0
+	recalc_stats()
 	health = max_health
 	health_changed.emit(health, max_health)
 	inventory_changed.emit()
@@ -817,7 +964,7 @@ func add_xp(amount: int) -> void:
 
 func _level_up() -> void:
 	level += 1
-	max_health += AttackData.HP_PER_LEVEL
+	recalc_stats()
 	health = max_health
 	health_changed.emit(health, max_health)
 	skill_points += 1
@@ -878,7 +1025,7 @@ func _update_skills(delta: float) -> void:
 		if Input.is_action_just_pressed(SkillData.ACTIONS[i]) and skill_cooldowns[id] <= 0.0 and skill_levels[id] > 0:
 			dismount()
 			if _cast(id):
-				skill_cooldowns[id] = skill_stats(id)["cooldown"]
+				skill_cooldowns[id] = skill_stats(id)["cooldown"] * cooldown_mult()
 	if Input.is_action_just_pressed("skill_level_up"):
 		debug_level_up()
 
