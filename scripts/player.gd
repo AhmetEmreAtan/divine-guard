@@ -707,7 +707,7 @@ func _spawn_projectile(dir: Vector3, dmg: float, s: Dictionary, knock: float, co
 	p.size = s.get("size", 0.22)
 	p.color = accent.lightened(0.35) if col.a == 0.0 else col
 	p.from_skill = col.a != 0.0  # yetenek mermileri kendi rengini verir, temel saldırılar vermez
-	p.position = global_position + dir * 0.6 + Vector3(0, 1.0, 0)
+	p.position = _shot_origin(dir)
 	get_parent().add_child(p)
 
 
@@ -791,15 +791,34 @@ func _anim_mage(tw: Tween, kind: String, step: int, w: float, act: float) -> voi
 
 
 func _anim_archer(tw: Tween, kind: String, w: float, act: float) -> void:
-	# Sol kol yayı öne uzatır, sağ kol kirişi geriye çeker ve bırakır
-	var pull := Vector3(95, -60, 0) if kind == "heavy" else Vector3(90, -40, 0)
-	tw.tween_property(_arm_l, "rotation_degrees", Vector3(90, 0, 0), w * 0.5).set_ease(Tween.EASE_OUT)
+	# Sol kol yayı öne kaldırır (yay dikleşir), sağ kol kirişi geriye çeker, ok yaydan çıkar
+	var bow: Node3D = _model.get_node_or_null("ArmL/Bow")
+	var pull := Vector3(92, -55, 0) if kind == "heavy" else Vector3(90, -45, 0)
+	tw.tween_property(_arm_l, "rotation_degrees", Vector3(88, -8, 0), w * 0.45).set_ease(Tween.EASE_OUT)
+	if bow:
+		tw.parallel().tween_property(bow, "rotation_degrees", Vector3(-90, 0, 0), w * 0.45).set_ease(Tween.EASE_OUT)
+		tw.parallel().tween_method(_set_bow_draw, 0.0, 1.0, w).set_ease(Tween.EASE_OUT)
 	tw.parallel().tween_property(_arm_r, "rotation_degrees", pull, w).set_ease(Tween.EASE_OUT)
 	tw.parallel().tween_property(_model, "rotation_degrees:y", 20.0, w)
 	if kind == "heavy":
 		tw.parallel().tween_callback(func(): _speed_light.visible = true)
-	tw.tween_property(_arm_r, "rotation_degrees", Vector3(70, 20, 0), act)
+	# Bırakış: kiriş ileri fırlar, sağ el geriye savrulur
+	tw.tween_callback(_set_bow_draw.bind(0.0))
+	tw.tween_property(_arm_r, "rotation_degrees", Vector3(80, -70, 0), act)
 	tw.tween_callback(func(): _speed_light.visible = speed_timer > 0.0)
+
+
+func _set_bow_draw(amount: float) -> void:
+	CharacterModel.set_bow_draw(_model, amount)
+
+
+## Okun çıkış noktası: okçuda yayın çentiği, diğerlerinde karakterin önü.
+func _shot_origin(dir: Vector3) -> Vector3:
+	var bow: Node3D = _model.get_node_or_null("ArmL/Bow") if _model else null
+	if bow and _arm_l.rotation_degrees.x > 45.0:
+		var p := bow.global_position + dir * 0.3
+		return Vector3(p.x, max(p.y, 0.6), p.z)
+	return global_position + dir * 0.6 + Vector3(0, 1.0, 0)
 
 
 func _anim_judge(tw: Tween, kind: String, step: int, w: float, act: float) -> void:
@@ -837,6 +856,10 @@ func _rest_pose() -> void:
 	_anim.tween_property(_arm_r, "rotation_degrees", Vector3.ZERO, 0.15)
 	_anim.tween_property(_arm_l, "rotation_degrees", Vector3.ZERO, 0.15)
 	_anim.tween_property(_model, "rotation_degrees", Vector3.ZERO, 0.15)
+	var bow: Node3D = _model.get_node_or_null("ArmL/Bow")
+	if bow:
+		_anim.tween_property(bow, "rotation_degrees", Vector3.ZERO, 0.15)
+		_set_bow_draw(0.0)
 
 
 ## Silahın arkasında bıraktığı yarım ay şeklinde ışık izi.
@@ -1284,6 +1307,15 @@ func _cast_pose() -> void:
 	if _anim:
 		_anim.kill()
 	_anim = create_tween()
+	var bow: Node3D = _model.get_node_or_null("ArmL/Bow")
+	if bow:
+		# Okçu: yayı kaldırıp kirişi bırakma pozu
+		_anim.tween_property(_arm_l, "rotation_degrees", Vector3(88, -8, 0), 0.06)
+		_anim.parallel().tween_property(bow, "rotation_degrees", Vector3(-90, 0, 0), 0.06)
+		_anim.parallel().tween_property(_arm_r, "rotation_degrees", Vector3(80, -70, 0), 0.06)
+		_anim.tween_interval(0.2)
+		_anim.tween_callback(_rest_pose)
+		return
 	_anim.tween_property(_arm_r, "rotation_degrees", Vector3(100, 0, 0), 0.08)
 	_anim.tween_interval(0.15)
 	_anim.tween_callback(_rest_pose)
