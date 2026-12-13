@@ -10,6 +10,7 @@ const BOOT := Color("3a2a1f")
 const RUST := Color("a0623a")
 const WOOD := Color("6b4a2f")
 const STEEL := Color("c9ccd3")
+const HIP_Y := 0.54
 
 ## Sınıf görünümleri. "alden" = yol seçilmeden önceki köylü hâli.
 const LOOKS := {
@@ -56,10 +57,15 @@ static func build(class_id: String) -> Node3D:
 	_add(root, ring, _glow(acc, 0.8), Vector3(0, 0.02, 0))
 
 	# Bacaklar ve çizmeler (cüppede gizli)
+	# Kalçadan dönen eklemler (LegL / LegR): yürüme animasyonu bunları salındırır (animate_walk).
 	if not robe:
-		for x in [-0.11, 0.11]:
-			_add(root, _box(0.15, 0.42, 0.17), _mat(look["pants"]), Vector3(x, 0.33, 0))
-			_add(root, _box(0.19, 0.16, 0.26), _mat(BOOT), Vector3(x, 0.08, -0.03))
+		for side in [["LegL", -0.11], ["LegR", 0.11]]:
+			var leg := Node3D.new()
+			leg.name = side[0]
+			leg.position = Vector3(side[1], HIP_Y, 0)
+			root.add_child(leg)
+			_add(leg, _box(0.15, 0.42, 0.17), _mat(look["pants"]), Vector3(0, 0.33 - HIP_Y, 0))
+			_add(leg, _box(0.19, 0.16, 0.26), _mat(BOOT), Vector3(0, 0.08 - HIP_Y, -0.03))
 
 	# Gövde
 	if robe:
@@ -119,6 +125,26 @@ static func build(class_id: String) -> Node3D:
 	_add_head(root, look)
 	_add_weapon(root, look, class_id)
 	return root
+
+
+## Yürüme döngüsü: bacaklar karşılıklı salınır, kollar ters yönde sallanır, gövde adım başına zıplar.
+## phase = adım evresi (radyan, hıza göre artar), amount = 0 (duruyor) .. 1 (tam koşu).
+## swing_arms = false iken kollara dokunulmaz (vuruş/yetenek animasyonu sürüyor).
+static func animate_walk(model: Node3D, phase: float, amount: float, swing_arms := true) -> void:
+	var s := sin(phase)
+	for leg_name in ["LegL", "LegR"]:
+		var leg := model.get_node_or_null(leg_name) as Node3D
+		if leg:
+			leg.rotation.x = s * 0.6 * amount * (1.0 if leg_name == "LegL" else -1.0)
+	if swing_arms:
+		for arm_name in ["ArmL", "ArmR"]:
+			var arm := model.get_node_or_null(arm_name) as Node3D
+			if arm:
+				arm.rotation.x = -s * 0.42 * amount * (1.0 if arm_name == "ArmL" else -1.0)
+				arm.rotation.z = 0.0
+	var head := model.get_node_or_null("Head") as Node3D
+	if head:
+		head.rotation.z = sin(phase * 0.5) * 0.03 * amount
 
 
 static func _add_head(root: Node3D, look: Dictionary) -> void:

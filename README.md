@@ -25,6 +25,7 @@ Oyun bir giriş ekranıyla açılır. Kayıt varsa **Devam et** (Enter) en üstt
 | E | Ocak'ta: kristal parçasını sun / iksirleri doldur. Köylülerle konuş |
 | G | Ocak'ta: iksir kapasitesi +1. Mira'nın yanında: Şafak Dişi'ni bile |
 | V | Kül Kısrak'a bin / in (ilk Mezar Bekçisi'nden sonra) |
+| M | Dünya haritası (aç / kapat). Sağ üstteki mini harita her zaman açık |
 | T | Karakter ağacı: Nitelikler, Yetenekler, Erdemler (Tab sekme, 1-4 puan harca) |
 | L | Test: +1 karakter seviyesi |
 | O / N / B | Test: Ocak seviyesi, hızlı zaman, +6 saat |
@@ -33,13 +34,16 @@ Oyun bir giriş ekranıyla açılır. Kayıt varsa **Devam et** (Enter) en üstt
 ## Oyun döngüsü
 Köyden çık, Kül Ovası'nda dalgalarla savaş. Düşmanlar deneyim ve **Kül özü** bırakır. Her 5. dalgada bölgenin komutanı **Mezar Bekçisi** gelir (kırmızı daireyle uyarıp yere vurur, iskelet çağırır) ve **Şafak Kristali parçası** düşürür. Parçayı Ocak'a sun: Ocak seviyesi artar, köy büyür, sis çekilir. Kül özüyle Mira'da silahını biler, Ocak'ta iksir kapasiteni artırırsın. Ölünce Ocak'ta uyanırsın; deneyim kalır, taşınan Kül özünün yarısı kaybolur. Oyun kendini otomatik kaydeder (web'de tarayıcıda kalır).
 
+## Harita
+Sağ üstte bronz çerçeveli mini harita var. Dünya başta karanlıktır; dolaştıkça çevrendeki yerler açılır ve kayda yazılır. Harita ekranla aynı açıda döner (ekranda yukarı = haritada yukarı), kenardaki **K** taşı kuzeyi gösterir. Ortadaki altın ok sensin, kırmızı noktalar düşmanlar. **Ocak Köyü** hep işaretlidir: harita dışına çıkınca kenarda köyün yönünü gösteren altın ok ve uzaklık (m) belirir. Keşfedilen zindan girişleri taş kapı simgesiyle görünür. Zindanda harita, girdiğin odaları gösterir. **M** ile büyük dünya haritası açılır. Kod: `scripts/ui/minimap.gd`.
+
 ## Sınıflar
 Saldırı ve nitelik sayıları `scripts/attack_data.gd`, yetenek seviye tabloları `scripts/skill_data.gd`, karakter ağacı (nitelikler, erdemler, puan oranları) `scripts/tree_data.gd` dosyasında (taslak değerler).
 
 **Karakter ağacı:** her seviyede 3 nitelik puanı (Güç, Dayanıklılık, Çeviklik, İrade) ve 1 yetenek puanı; her 2 seviyede 1 erdem puanı. Erdemler (Cesaret, Merhamet, Adalet, Sabır) Alden'in kişiliğidir: her dalda Sv 2/6/12'de açılan 3 pasif, toplam 10 puanla hepsi alınamaz. Ocak'ta Kül özü karşılığı tüm puanlar sıfırlanabilir. Denge için yalnızca oradaki sayıları değiştirmek yeterli.
 
 ## Düşmanlar (Kül Ovası)
-Solgunluk yalnızca ölüleri kaldırır. İskelet savaşçı, iskelet okçu (mesafe korur, ok atar; 2. dalgadan), **Kül Tazısı** sürüsü (2. dalgadan çift dalgalarda; etrafında döner, kırmızı çizgiyle uyarıp sıçrar), **leş faresi** sürüsü (3. dalgadan), **Solgun Rahip** (3. dalgadan; uzakta durur, iskelet kemik yığınlarını diriltir, dostlarına kemik kalkanı verir, ışık küresi atar; vurunca büyüsü bozulur), kül devi (4. dalgadan), komutan Mezar Bekçisi (her 5. dalga).
+Solgunluk yalnızca ölüleri kaldırır. Bütün düşmanların ve oyuncunun yürüme animasyonu var (bacak/kol salınımı, adım zıplaması). İskelet savaşçı, iskelet okçu (mesafe korur, ok atar; 2. dalgadan; yaklaşınca yavaşça ve en fazla ~1 sn geri çekilir, sonra yerinde durup ateş eder), **Kül Tazısı** sürüsü (2. dalgadan çift dalgalarda; etrafında döner, kırmızı çizgiyle uyarıp sıçrar), **leş faresi** sürüsü (3. dalgadan), **Solgun Rahip** (3. dalgadan; uzakta durur, iskelet kemik yığınlarını diriltir, dostlarına kemik kalkanı verir, ışık küresi atar; vurunca büyüsü bozulur), kül devi (4. dalgadan), komutan Mezar Bekçisi (her 5. dalga).
 
 **Uyarılar (Arkham tarzı):** her saldırıdan önce düşmanın başında şimşek çıkar. Beyaz = normal saldırı (vurarak bozabilir ya da atılabilirsin), kırmızı = bozulmaz saldırı (kül devi, boss, tazı sıçraması; atıl), sarı = menzilli (yerde gideceği çizgi de görünür). Düşmanları oyundaki açıyla görmek için `enemy_preview.tscn` sahnesini aç.
 
