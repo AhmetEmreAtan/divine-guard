@@ -40,6 +40,7 @@ var _dirty := true
 var _last_reveal := Vector2(INF, INF)
 var _level := -1
 var _rooms_seen := {}  # zindan odası -> true
+var _seen_for: Node = null  # _rooms_seen hangi zindana ait
 var _font: Font
 var _pulse := 0.0
 
@@ -170,10 +171,14 @@ func _is_explored(p: Vector2) -> bool:
 
 
 func _track_rooms() -> void:
+	# Yeni bir zindana girildiyse görülen odaları sıfırla
+	if main.dungeons.current != _seen_for:
+		_seen_for = main.dungeons.current
+		_rooms_seen.clear()
 	var p: Vector3 = main.player.global_position - Crypt.ORIGIN
-	for i in Crypt.ROOMS.size():
-		var c: Vector2 = Crypt.ROOMS[i]["c"]
-		var hs: Vector2 = Crypt.ROOMS[i]["size"] * 0.5 + Vector2(3, 3)
+	for i in _dungeon_rooms().size():
+		var c: Vector2 = _dungeon_rooms()[i]["c"]
+		var hs: Vector2 = _dungeon_rooms()[i]["size"] * 0.5 + Vector2(3, 3)
 		if absf(p.x - c.x) < hs.x and absf(p.z - c.y) < hs.y:
 			_rooms_seen[i] = true
 
@@ -232,7 +237,7 @@ func _draw_small(c: Vector2, r: float) -> void:
 	draw_circle(np, 9.0, BRONZE_LIGHT)
 	_text(np + Vector2(-5, 5), "K", 14, BRONZE_DARK)
 	# Altta bölge adı
-	var rn := "Unutulmuş Mahzen" if _in_dungeon() else WM.region_name_at(main.player.global_position)
+	var rn := _dungeon_name() if _in_dungeon() else WM.region_name_at(main.player.global_position)
 	var w := _font.get_string_size(rn, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
 	var lr := Rect2(c + Vector2(-w / 2.0 - 12.0, r + 8.0), Vector2(w + 24.0, 24.0))
 	draw_rect(lr, Color(0.09, 0.075, 0.06, 0.93))
@@ -286,8 +291,8 @@ func _draw_markers(c: Vector2, me: Vector2, px_m: float, r: float, clamp_edge: b
 			_draw_dungeon_icon(dp, 7.0)
 	# Düşmanlar: keşfedilmiş ve görünür alanda kırmızı nokta
 	for e in get_tree().get_nodes_in_group("enemies"):
-		if not (e is Node3D):
-			continue
+		if not (e is Node3D) or e.get("cloaked") == true:
+			continue  # görünmez Fısıltı haritada da görünmez
 		var ep := _to_screen(c, me, px_m, _p2(e.global_position))
 		if (ep - c).length() < r - 3.0:
 			var boss: bool = e.get("is_boss") == true
@@ -367,23 +372,23 @@ func _draw_dungeon(c: Vector2, me: Vector2, px_m: float, r: float) -> void:
 	var o := Vector2(Crypt.ORIGIN.x, Crypt.ORIGIN.z)
 	var stone := Color(0.42, 0.39, 0.36)
 	var prev_seen := false
-	for i in Crypt.ROOMS.size():
+	for i in _dungeon_rooms().size():
 		var seen: bool = _rooms_seen.has(i)
-		var rc: Vector2 = o + Crypt.ROOMS[i]["c"]
+		var rc: Vector2 = o + _dungeon_rooms()[i]["c"]
 		if seen and i > 0 and prev_seen:
-			var a := _to_screen(c, me, px_m, o + Crypt.ROOMS[i - 1]["c"])
+			var a := _to_screen(c, me, px_m, o + _dungeon_rooms()[i - 1]["c"])
 			var b := _to_screen(c, me, px_m, rc)
 			_clip_line(c, r, a, b, stone, 4.0 * px_m)
 		prev_seen = seen
 		if not seen:
 			continue
-		var hs: Vector2 = Crypt.ROOMS[i]["size"] * 0.5
+		var hs: Vector2 = _dungeon_rooms()[i]["size"] * 0.5
 		var corners := PackedVector2Array()
 		for q in [Vector2(-hs.x, -hs.y), Vector2(hs.x, -hs.y), Vector2(hs.x, hs.y), Vector2(-hs.x, hs.y)]:
 			corners.append(_to_screen(c, me, px_m, rc + q))
 		var poly := _clip_poly(corners, c, r - 2.0)
 		if poly.size() >= 3:
-			draw_colored_polygon(poly, stone if not Crypt.ROOMS[i].has("boss") else Color(0.42, 0.3, 0.38))
+			draw_colored_polygon(poly, stone if not _dungeon_rooms()[i].has("boss") else Color(0.42, 0.3, 0.38))
 			var loop := poly.duplicate()
 			loop.append(poly[0])
 			draw_polyline(loop, Color(0.2, 0.17, 0.15), 2.0)
@@ -427,7 +432,7 @@ func _draw_big(vp: Vector2) -> void:
 	_ornate(frame)
 	var title := "Dünya Haritası"
 	if _in_dungeon():
-		title = "Unutulmuş Mahzen"
+		title = _dungeon_name()
 	var tw := _font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
 	_text(Vector2(c.x - tw / 2.0, frame.position.y + frame.size.y - 16.0), title, 22, GOLD)
 	var r := side / 2.0
@@ -493,3 +498,19 @@ func _text(p: Vector2, s: String, size: int, col: Color, outline := false) -> vo
 	if outline:
 		draw_string_outline(_font, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 4, Color(0, 0, 0, 0.85))
 	draw_string(_font, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
+
+
+## İçinde bulunulan zindanın odaları (zindan dışında boş).
+func _dungeon_rooms() -> Array:
+	if main and main.dungeons and main.dungeons.active and is_instance_valid(main.dungeons.current):
+		return main.dungeons.current.ROOMS
+	return []
+
+
+
+func _dungeon_name() -> String:
+	if is_instance_valid(main.dungeons.current):
+		for d in WM.DUNGEONS:
+			if d["id"] == main.dungeons.current.dungeon_id:
+				return d["name"]
+	return "Zindan"

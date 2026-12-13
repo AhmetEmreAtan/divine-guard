@@ -98,6 +98,11 @@ static func build_wild(coord: Vector2i, level: int) -> Node3D:
 	var center := WM.chunk_center(coord)
 	var half := WM.CHUNK_SIZE / 2.0
 	var green_r := 0.0 if level <= 1 else WM.fog_clear_radius(level) * 0.8
+	if WM.biome_at(Vector2(center.x, center.z)) == "fisiltili_orman":
+		_forest_fill(root, rng, center, half)
+		MK.bake(root)
+		add_mist(root, rng, coord, level)
+		return root
 
 	# Tarlalar (yanmış buğday; Ocak'ın ışığı ulaşınca altın buğday)
 	var fields := rng.randi_range(1, 3)
@@ -170,10 +175,14 @@ static func add_mist(root: Node3D, rng: RandomNumberGenerator, coord: Vector2i, 
 	var xf: Array[Transform3D] = []
 	var alphas: Array[float] = []
 	var tries := 110 if edge else 75
+	# Fısıltılı Orman'da sis daha koyu: daha çok ve daha yoğun bulut
+	var forest := WM.biome_at(Vector2(center.x, center.z)) == "fisiltili_orman"
+	if forest:
+		tries = 140
 	for i in tries:
 		var p := Vector2(center.x + rng.randf_range(-half, half), center.z + rng.randf_range(-half, half))
 		var dens := smoothstep(clear_r - 4.0, clear_r + 20.0, p.distance_to(WM.HEARTH_POS))
-		if edge:
+		if edge or forest:
 			dens = maxf(dens, 0.8)
 		if dens <= 0.02 or rng.randf() > dens:
 			continue
@@ -296,3 +305,106 @@ static func _ruined_farmhouse(root: Node3D, rng: RandomNumberGenerator, pos: Vec
 	MK.solid(h, Vector3(0, 0.8, -2.3), Vector3(6, 1.6, 0.4))
 	MK.solid(h, Vector3(-2.8, 0.55, -0.8), Vector3(0.4, 1.1, 3.0))
 	MK.solid(h, Vector3(1.9, 0.4, 2.3), Vector3(2.2, 0.8, 0.4))
+
+
+
+# ---------------------------------------------------------------- Fısıltılı Orman
+
+## Ruhların ormanı: sık, koyu gövdeli ağaçlar, ölü beyaz ağaçlar, sarkan yosun, soluk ışıyan mantarlar,
+## devrik kütükler ve taş höyükler. Ruh sisi ova sisinden koyu.
+static func _forest_fill(root: Node3D, rng: RandomNumberGenerator, center: Vector3, half: float) -> void:
+	for i in rng.randi_range(22, 32):
+		var p := Vector2(center.x + rng.randf_range(-half, half), center.z + rng.randf_range(-half, half))
+		if not _free_spot(p, 2.5) or WM.forest_weight(p) < 0.5:
+			continue
+		if rng.randf() < 0.22:
+			_pale_tree(root, rng, Vector3(p.x, 0, p.y))
+		else:
+			_dark_tree(root, rng, Vector3(p.x, 0, p.y))
+	for i in rng.randi_range(8, 14):
+		var p := Vector2(center.x + rng.randf_range(-half, half), center.z + rng.randf_range(-half, half))
+		if _free_spot(p, 1.5):
+			_mushrooms(root, rng, Vector3(p.x, 0, p.y))
+	for i in rng.randi_range(2, 4):
+		var p := Vector2(center.x + rng.randf_range(-half, half), center.z + rng.randf_range(-half, half))
+		if _free_spot(p, 3.0):
+			_log(root, rng, Vector3(p.x, 0, p.y))
+	for i in rng.randi_range(3, 7):
+		var p := Vector2(center.x + rng.randf_range(-half, half), center.z + rng.randf_range(-half, half))
+		if _free_spot(p, 2.0):
+			_rock(root, rng, Vector3(p.x, 0, p.y))
+	if rng.randf() < 0.6:
+		var p := Vector2(center.x + rng.randf_range(-half + 6, half - 6), center.z + rng.randf_range(-half + 6, half - 6))
+		if _free_spot(p, 3.0):
+			_cairn(root, rng, Vector3(p.x, 0, p.y))
+
+
+static func _dark_tree(root: Node3D, rng: RandomNumberGenerator, pos: Vector3) -> void:
+	var t := Node3D.new()
+	t.position = pos
+	t.rotation.y = rng.randf() * TAU
+	root.add_child(t)
+	var h := rng.randf_range(2.6, 3.8)
+	var bark := MK.mat(Color(0.17, 0.15, 0.14).lerp(Color(0.22, 0.2, 0.18), rng.randf()))
+	var leaf := MK.mat(Color(0.12, 0.2, 0.19).lerp(Color(0.16, 0.26, 0.24), rng.randf()))
+	MK.add(t, MK.cyl(0.16, 0.34, h, 6), bark, Vector3(0, h / 2, 0))
+	# Kökler
+	for k in 3:
+		var a := TAU * k / 3.0 + rng.randf()
+		MK.add(t, MK.box(Vector3(0.16, 0.16, 0.9)), bark, Vector3(cos(a) * 0.4, 0.08, sin(a) * 0.4), Vector3(0, -rad_to_deg(a) + 90, 0))
+	# Katman katman sivri, koyu taç
+	for k in 3:
+		var r := 1.4 - k * 0.38
+		MK.add(t, MK.cone(r, 1.2, 7), leaf, Vector3(0, h * 0.55 + k * 0.8, 0))
+	# Sarkan solgun yosun
+	var moss := MK.mat(Color(0.5, 0.58, 0.52))
+	for k in rng.randi_range(1, 3):
+		var a := rng.randf() * TAU
+		MK.add(t, MK.box(Vector3(0.06, rng.randf_range(0.6, 1.2), 0.02)), moss, Vector3(cos(a) * 1.1, h * 0.5, sin(a) * 1.1))
+	MK.solid_round(root, pos, 0.4, 2.0)
+
+
+static func _pale_tree(root: Node3D, rng: RandomNumberGenerator, pos: Vector3) -> void:
+	var t := Node3D.new()
+	t.position = pos
+	t.rotation.y = rng.randf() * TAU
+	root.add_child(t)
+	var h := rng.randf_range(3.0, 4.2)
+	var bark := MK.mat(Color(0.72, 0.74, 0.72))
+	MK.add(t, MK.cyl(0.1, 0.22, h, 6), bark, Vector3(0, h / 2, 0), Vector3(rng.randf_range(-5, 5), 0, rng.randf_range(-5, 5)))
+	for b in rng.randi_range(3, 5):
+		var br := Node3D.new()
+		br.position = Vector3(0, h * rng.randf_range(0.5, 0.95), 0)
+		br.rotation_degrees = Vector3(0, rng.randf() * 360.0, rng.randf_range(30, 70))
+		t.add_child(br)
+		var blen := rng.randf_range(0.8, 1.5)
+		MK.add(br, MK.cyl(0.03, 0.07, blen, 5), bark, Vector3(0, blen / 2, 0))
+	MK.solid_round(root, pos, 0.3, 2.0)
+
+
+static func _mushrooms(root: Node3D, rng: RandomNumberGenerator, pos: Vector3) -> void:
+	var cap := MK.glow(Color(0.55, 0.85, 1.0), 0.9)
+	var stem := MK.mat(Color(0.75, 0.75, 0.7))
+	for k in rng.randi_range(2, 5):
+		var o := Vector3(rng.randf_range(-0.6, 0.6), 0, rng.randf_range(-0.6, 0.6))
+		var h := rng.randf_range(0.12, 0.35)
+		MK.add(root, MK.cyl(0.03, 0.04, h, 5), stem, pos + o + Vector3(0, h / 2, 0))
+		MK.add(root, MK.sphere(rng.randf_range(0.07, 0.14), 5), cap, pos + o + Vector3(0, h, 0), Vector3.ZERO, Vector3(1, 0.5, 1))
+
+
+static func _log(root: Node3D, rng: RandomNumberGenerator, pos: Vector3) -> void:
+	var bark := MK.mat(Color(0.2, 0.17, 0.15))
+	var len := rng.randf_range(3.0, 5.0)
+	var yaw := rng.randf() * 180.0
+	MK.add(root, MK.cyl(0.32, 0.38, len, 7), bark, pos + Vector3(0, 0.33, 0), Vector3(90, yaw, 0))
+	MK.solid(root, pos + Vector3(0, 0.4, 0), Vector3(0.7, 0.8, len), yaw)
+
+
+## Taş höyük: ormanda kaybolanlar için dikilmiş, üstünde soluk bir kandil.
+static func _cairn(root: Node3D, rng: RandomNumberGenerator, pos: Vector3) -> void:
+	var st := MK.mat(Color(0.42, 0.44, 0.42))
+	for k in 4:
+		var r := 0.5 - k * 0.1
+		MK.add(root, MK.sphere(r, 5), st, pos + Vector3(rng.randf_range(-0.05, 0.05), r * 0.7 + k * 0.32, 0), Vector3.ZERO, Vector3(1, 0.6, 1))
+	MK.add(root, MK.sphere(0.09, 5), MK.glow(Color(0.6, 0.95, 1.0), 1.4), pos + Vector3(0, 1.45, 0))
+	MK.solid_round(root, pos, 0.5, 1.5)

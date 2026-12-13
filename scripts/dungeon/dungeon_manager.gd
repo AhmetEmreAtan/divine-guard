@@ -23,7 +23,7 @@ var _busy := false
 func setup(m: Node) -> void:
 	main = m
 	for d in WM.DUNGEONS:
-		var gate := _build_entrance()
+		var gate := _build_hollow_entrance() if d.get("theme", "crypt") == "hollow" else _build_entrance()
 		gate.position = Vector3(d["pos"].x, 0, d["pos"].y)
 		main.world.add_child(gate)  # dünyayla birlikte gelir gider
 	var layer := CanvasLayer.new()
@@ -67,6 +67,7 @@ func enter(d: Dictionary) -> void:
 	main.villagers.visible = false
 	current = Node3D.new()
 	current.set_script(Crypt)
+	current.dungeon_id = d["id"]
 	main.add_child(current)
 	active = true
 	_place_player(current.start_position())
@@ -160,4 +161,46 @@ func _build_entrance() -> Node3D:
 	light.position = Vector3(2.6, 1.5, 0)
 	root.add_child(light)
 	MK.solid(root, Vector3(-0.6, 1.5, 0), Vector3(3.2, 3.0, 5.0))
+	return root
+
+
+
+## Fısıltılı Orman'daki Kovuk Ağacı: içi oyuk dev ölü ağaç, köklerin arasında aşağı inen karanlık ağız,
+## dallarında soluk mavi ruh fenerleri. Ağız doğuya (yola) bakar.
+func _build_hollow_entrance() -> Node3D:
+	var root := Node3D.new()
+	var bark := MK.mat(Color("2e2620"))
+	var dark := MK.mat(Color("0e0c0b"))
+	var moss := MK.mat(Color("34432f"))
+	MK.add(root, MK.cyl(2.0, 2.8, 7.0, 9), bark, Vector3(-0.8, 3.5, 0))
+	# Dev kökler
+	for k in 7:
+		var a := TAU * k / 7.0 + 0.3
+		MK.add(root, MK.box(Vector3(0.6, 0.5, 3.0)), bark, Vector3(-0.8 + cos(a) * 2.6, 0.25, sin(a) * 2.6), Vector3(0, -rad_to_deg(a) + 90, -12))
+	# Karanlık ağız (doğu)
+	MK.add(root, MK.box(Vector3(0.4, 2.4, 2.0)), dark, Vector3(1.85, 1.2, 0))
+	MK.add(root, MK.prism(Vector3(2.0, 0.8, 0.4)), dark, Vector3(1.85, 2.8, 0), Vector3(0, 90, 0))
+	# Kırık tepe ve kuru dallar
+	for k in 5:
+		var a := TAU * k / 5.0
+		var br := Node3D.new()
+		br.position = Vector3(-0.8, 6.6, 0)
+		br.rotation_degrees = Vector3(0, rad_to_deg(a), 50)
+		root.add_child(br)
+		MK.add(br, MK.cyl(0.08, 0.25, 2.6, 5), bark, Vector3(0, 1.3, 0))
+	MK.add(root, MK.box(Vector3(3.6, 0.3, 3.6)), moss, Vector3(-0.8, 7.0, 0))
+	MK.bake(root)
+	for z in [-1.4, 1.4]:
+		var lantern := Node3D.new()
+		lantern.add_to_group("no_bake")
+		root.add_child(lantern)
+		MK.add(lantern, MK.box(Vector3(0.12, 0.9, 0.12)), MK.mat(Color("2a2420")), Vector3(2.6, 0.45, z * 1.3))
+		MK.add(lantern, MK.sphere(0.17, 5), MK.glow(Color(0.55, 0.85, 1.0), 1.6), Vector3(2.6, 1.0, z * 1.3))
+	var light := OmniLight3D.new()
+	light.light_color = Color(0.55, 0.8, 1.0)
+	light.light_energy = 1.5
+	light.omni_range = 7.0
+	light.position = Vector3(2.8, 1.5, 0)
+	root.add_child(light)
+	MK.solid_round(root, Vector3(-0.8, 0, 0), 2.5, 3.0)
 	return root

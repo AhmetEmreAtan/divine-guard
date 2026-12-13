@@ -92,7 +92,7 @@ func _physics_process(delta: float) -> void:
 				var to: Vector3 = enemy.global_position - global_position
 				to.y = 0
 				if to.length() <= radius + enemy.radius:
-					shooter.deal_damage(enemy, dps * TICK, to.normalized() if to.length() > 0.01 else Vector3.FORWARD, 0.15)
+					shooter.deal_damage(enemy, dps * TICK, to.normalized() if to.length() > 0.01 else Vector3.FORWARD, 0.15, 1.0, true)
 					hit_any = true
 		if hit_any and kind == "rain":
 			FX.ring(get_parent(), global_position, Color(color, 0.4), radius * 0.6, 0.25)
