@@ -165,6 +165,7 @@ func _near_hearth() -> bool:
 
 
 func _update_hearth() -> void:
+	player.near_hearth = _near_hearth()
 	if not _near_hearth():
 		_update_villagers()
 		return
@@ -333,6 +334,7 @@ func _on_boss_summon(pos: Vector3, count: int) -> void:
 
 
 func _on_enemy_died(points: int, pos: Vector3, brute: bool) -> void:
+	player.on_kill()
 	score += points
 	hud.set_score(score)
 	player.add_xp(points)
@@ -345,6 +347,7 @@ func _on_boss_died(points: int, pos: Vector3, _brute: bool) -> void:
 	score += points
 	hud.set_score(score)
 	player.add_xp(points)
+	player.on_kill()
 	boss = null
 	hud.set_boss(null)
 	for i in 4:
