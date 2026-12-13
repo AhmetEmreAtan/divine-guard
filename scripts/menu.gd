@@ -3,6 +3,7 @@ extends Control
 
 const ClassData := preload("res://scripts/class_data.gd")
 const GameState := preload("res://scripts/game_state.gd")
+const ModelPreview := preload("res://scripts/ui/model_preview.gd")
 
 const GOLD := Color(1.0, 0.84, 0.4)
 
@@ -12,6 +13,9 @@ var _cards := {}
 var _selected := ""
 var _start_button: Button
 var _info_label: Label
+var _preview: SubViewportContainer
+var _preview_name: Label
+var _preview_role: Label
 
 
 func _ready() -> void:
@@ -80,19 +84,39 @@ func _build_select_screen() -> void:
 	_select_screen = VBoxContainer.new()
 	_select_screen.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_select_screen.alignment = BoxContainer.ALIGNMENT_CENTER
-	_select_screen.add_theme_constant_override("separation", 22)
+	_select_screen.add_theme_constant_override("separation", 14)
 	add_child(_select_screen)
 
-	_select_screen.add_child(_label("İlahi yolunu seç", 44, GOLD))
-	_select_screen.add_child(_label("Tanrının Alden'e verdiği güç, seçtiğin yolla şekillenir.", 18, Color(0.8, 0.8, 0.85)))
+	_select_screen.add_child(_label("İlahi yolunu seç", 40, GOLD))
+	_select_screen.add_child(_label("Tanrının Alden'e verdiği güç, seçtiğin yolla şekillenir.", 17, Color(0.8, 0.8, 0.85)))
 
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 18)
+	row.add_theme_constant_override("separation", 26)
 	_select_screen.add_child(row)
+
+	# Solda: seçilen yolun dönen 3D modeli, kaide üstünde
+	var left := VBoxContainer.new()
+	left.add_theme_constant_override("separation", 2)
+	row.add_child(left)
+	_preview = SubViewportContainer.new()
+	_preview.set_script(ModelPreview)
+	_preview.custom_minimum_size = Vector2(340, 400)
+	left.add_child(_preview)
+	_preview_name = _label("", 28, GOLD)
+	left.add_child(_preview_name)
+	_preview_role = _label("", 15, Color(0.85, 0.85, 0.9))
+	left.add_child(_preview_role)
+
+	# Sağda: 2x2 sınıf kartları
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 14)
+	row.add_child(grid)
 	for id in ClassData.ORDER:
 		var card := _make_card(id)
-		row.add_child(card)
+		grid.add_child(card)
 		_cards[id] = card
 
 	_info_label = _label("", 16, Color(0.85, 0.85, 0.9))
@@ -113,9 +137,11 @@ func _make_card(id: String) -> PanelContainer:
 	var c: Color = data["color"]
 
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(265, 360)
+	card.custom_minimum_size = Vector2(290, 212)
 	card.add_theme_stylebox_override("panel", _card_style(c, false, playable))
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	card.mouse_entered.connect(func(): _preview_class(id))
+	card.mouse_exited.connect(func(): _preview_class(_selected))
 	card.gui_input.connect(func(ev: InputEvent):
 		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 			if ev.double_click and playable:
@@ -125,47 +151,45 @@ func _make_card(id: String) -> PanelContainer:
 				_select(id))
 
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 8)
+	box.add_theme_constant_override("separation", 3)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(box)
 
-	# Sınıf simgesi: renkli daire + silah adı
-	var icon := Panel.new()
-	icon.custom_minimum_size = Vector2(72, 72)
-	icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	var isb := StyleBoxFlat.new()
-	isb.bg_color = c.darkened(0.55)
-	isb.border_color = c
-	isb.set_border_width_all(3)
-	isb.set_corner_radius_all(36)
-	icon.add_theme_stylebox_override("panel", isb)
-	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_child(icon)
-	var initial := _label(String(data["name"]).substr(0, 1), 34, c)
-	initial.set_anchors_preset(Control.PRESET_FULL_RECT)
-	icon.add_child(initial)
-
-	box.add_child(_label(data["name"], 24, c))
-	box.add_child(_label("%s  ·  %s" % [data["role"], data["weapon"]], 14, Color(0.8, 0.8, 0.85)))
+	var head := HBoxContainer.new()
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(head)
+	var name := _label(data["name"], 21, c)
+	name.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(name)
+	head.add_child(_label("Oynanabilir" if playable else "Yakında", 13, Color(0.5, 1.0, 0.6) if playable else Color(1, 1, 1, 0.45)))
+	var role := _label("%s  ·  %s" % [data["role"], data["weapon"]], 13, Color(0.8, 0.8, 0.85))
+	role.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	box.add_child(role)
 
 	var sep := HSeparator.new()
 	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(sep)
-	for s in data["skills"]:
-		var l := _label(s, 14, Color(0.9, 0.9, 0.95))
+	for sk in data["skills"]:
+		var l := _label(sk, 13, Color(0.9, 0.9, 0.95))
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		box.add_child(l)
 
-	var filler := Control.new()
-	filler.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	filler.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_child(filler)
-	box.add_child(_label("Oynanabilir" if playable else "Yakında", 18, Color(0.5, 1.0, 0.6) if playable else Color(1, 1, 1, 0.45)))
-
 	if not playable:
-		card.modulate = Color(0.7, 0.7, 0.75)
+		card.modulate = Color(0.78, 0.78, 0.82)
 	return card
+
+
+## Fareyle üstüne gelinen ya da seçilen yolun modelini önizlemede göster.
+func _preview_class(id: String) -> void:
+	if id == "" or not ClassData.CLASSES.has(id):
+		return
+	var data: Dictionary = ClassData.CLASSES[id]
+	_preview.set_class(id)
+	_preview_name.text = data["name"]
+	_preview_name.add_theme_color_override("font_color", data["color"])
+	_preview_role.text = "%s  ·  %s" % [data["role"], data["weapon"]]
 
 
 func _select(id: String) -> void:
@@ -174,6 +198,7 @@ func _select(id: String) -> void:
 		var d: Dictionary = ClassData.CLASSES[other]
 		_cards[other].add_theme_stylebox_override("panel", _card_style(d["color"], other == id, d["playable"]))
 	var data: Dictionary = ClassData.CLASSES[id]
+	_preview_class(id)
 	_start_button.disabled = not data["playable"]
 	if data["playable"]:
 		_info_label.text = "%s seçildi. Başlamak için Başla'ya bas." % data["name"]
