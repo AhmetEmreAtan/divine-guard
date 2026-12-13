@@ -19,7 +19,7 @@ const REGIONS := {
 ## Biyomlar. Yalnızca Kül Ovası kurulu; diğerleri hikâyedeki sıraya göre yer tutucu (T: yönler tahmin).
 const BIOMES := {
 	"kul_ovasi": {"name": "Kül Ovası", "built": true, "ground": Color(0.34, 0.32, 0.29), "alt": Color(0.27, 0.25, 0.23)},
-	"fisiltili_orman": {"name": "Fısıltılı Orman", "built": false, "dir": Vector2(1, 0)},
+	"fisiltili_orman": {"name": "Fısıltılı Orman", "built": true, "dir": Vector2(1, 0), "ground": Color(0.2, 0.25, 0.21), "alt": Color(0.16, 0.2, 0.18)},
 	"curuk_bataklik": {"name": "Çürük Bataklık", "built": false, "dir": Vector2(1, 1)},
 	"kizil_corak": {"name": "Kızıl Çorak Topraklar", "built": false, "dir": Vector2(-1, 1)},
 	"antik_kalintilar": {"name": "Antik Kalıntılar", "built": false, "dir": Vector2(-1, -1)},
@@ -28,7 +28,8 @@ const BIOMES := {
 ## Zindan girişleri: açık dünyada kapı, içeri girince ayrı harita yüklenir (scripts/dungeon/).
 ## pos = kapının yeri, exit = yüzeye çıkınca durulan nokta. (T: ileride her biyomda 1-2 tane)
 const DUNGEONS := [
-	{"id": "unutulmus_mahzen", "name": "Unutulmuş Mahzen", "pos": Vector2(-11, -62), "exit": Vector2(-6.5, -62)},
+	{"id": "unutulmus_mahzen", "name": "Unutulmuş Mahzen", "pos": Vector2(-11, -62), "exit": Vector2(-6.5, -62), "theme": "crypt"},
+	{"id": "kovuk_agaci", "name": "Kovuk Ağacı", "pos": Vector2(126, -9), "exit": Vector2(130.5, -9), "theme": "hollow"},
 ]
 
 ## Köy merkezi (Ocak) ve köy sınırı.
@@ -59,9 +60,21 @@ static func in_world(c: Vector2i) -> bool:
 	return absi(c.x) <= WORLD_CHUNK_RADIUS and absi(c.y) <= WORLD_CHUNK_RADIUS
 
 
-static func biome_at(_p: Vector2) -> String:
-	# İlk sürüm: bütün dünya Kül Ovası. Diğer biyomlar kurulunca yöne/bölgeye göre seçilecek.
+## Fısıltılı Orman doğuda başlar (x > FOREST_X). Diğer biyomlar kurulunca yöne göre eklenecek.
+const FOREST_X := 96.0
+
+
+static func biome_at(p: Vector2) -> String:
+	if p.x > FOREST_X and absf(p.y) < p.x:
+		return "fisiltili_orman"
 	return "kul_ovasi"
+
+
+## 0 = Kül Ovası, 1 = orman. Zemin renginin biyom sınırında yumuşak geçmesi için.
+static func forest_weight(p: Vector2) -> float:
+	if absf(p.y) >= p.x:
+		return 0.0
+	return smoothstep(FOREST_X - 10.0, FOREST_X + 8.0, p.x)
 
 
 static func region_name_at(p: Vector3) -> String:
@@ -104,8 +117,12 @@ static func noise(p: Vector2) -> float:
 ## Zeminin bir noktadaki rengi. Kül → (Ocak büyüdükçe) çimen, yollar, köy meydanı.
 static func ground_color(p: Vector2, level: int) -> Color:
 	var n := noise(p)
-	var b: Dictionary = BIOMES[biome_at(p)]
+	var b: Dictionary = BIOMES["kul_ovasi"]
 	var ash: Color = (b["ground"] as Color).lerp(b["alt"], clampf(n * 0.5 + 0.5, 0.0, 1.0))
+	var fw := forest_weight(p)
+	if fw > 0.0:
+		var f: Dictionary = BIOMES["fisiltili_orman"]
+		ash = ash.lerp((f["ground"] as Color).lerp(f["alt"], clampf(n * 0.5 + 0.5, 0.0, 1.0)), fw)
 	# Kül arasında yer yer yanmış buğdayın kalıntısı: koyu kahve
 	if n > 0.35:
 		ash = ash.lerp(Color(0.24, 0.2, 0.16), 0.5)

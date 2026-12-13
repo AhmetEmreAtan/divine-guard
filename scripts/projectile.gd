@@ -16,6 +16,8 @@ var knock := 1.0
 var color := Color(1, 0.9, 0.5)
 var shape := "orb"  # orb / arrow
 var size := 0.22
+## Yetenekten çıktıysa true: ruhlar (Fısıltılı Orman) yetenek ışığından fazla hasar alır.
+var from_skill := false
 
 var _travelled := 0.0
 var _hit := {}
@@ -67,7 +69,7 @@ func _physics_process(delta: float) -> void:
 			_explode()
 			return
 		if is_instance_valid(shooter):
-			shooter.deal_damage(enemy, damage, dir, knock)
+			shooter.deal_damage(enemy, damage, dir, knock, 1.0, from_skill)
 		if pierce <= 0:
 			_end()
 			return
@@ -86,7 +88,7 @@ func _explode() -> void:
 			var to: Vector3 = enemy.global_position - global_position
 			to.y = 0
 			if to.length() <= explode + enemy.radius:
-				shooter.deal_damage(enemy, damage, to.normalized() if to.length() > 0.01 else dir, knock)
+				shooter.deal_damage(enemy, damage, to.normalized() if to.length() > 0.01 else dir, knock, 1.0, from_skill)
 		if shooter.camera and shooter.camera.has_method("shake"):
 			shooter.camera.shake(0.18)
 	queue_free()
