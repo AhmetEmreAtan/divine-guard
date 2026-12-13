@@ -412,12 +412,36 @@ func _deal_hit(a: Dictionary) -> void:
 			mult *= AttackData.BACKSTAB
 		deal_damage(enemy, a["dmg"], dir, a["knock"], mult)
 		hit_any = true
+	if hit_any:
+		# Vuruş duraksaması (hit-stop): belgede 50-80 ms
+		hit_stop(0.075 if (a["kind"] == "heavy" or a.get("step", 0) == 2) else 0.045)
 	if camera and camera.has_method("shake"):
 		var strong: bool = a["kind"] == "heavy" or a.get("step", 0) == 2
 		if hit_any or strong:
 			camera.shake(0.35 if a["kind"] == "heavy" else (0.2 if strong else 0.1))
 	if a["kind"] == "heavy":
 		FX.ring(get_parent(), global_position, Color(accent, 0.8), a["reach"], 0.3)
+
+
+static var _stop_until := 0
+static var _stop_id := 0
+
+
+func hit_stop(sec: float) -> void:
+	var until := Time.get_ticks_msec() + int(sec * 1000.0)
+	if until <= _stop_until:
+		return
+	_stop_until = until
+	_stop_id += 1
+	var my_id := _stop_id
+	Engine.time_scale = 0.05
+	get_tree().create_timer(sec, true, false, true).timeout.connect(func():
+		if my_id == _stop_id:
+			Engine.time_scale = 1.0)
+
+
+func _exit_tree() -> void:
+	Engine.time_scale = 1.0
 
 
 func _fire_shot(a: Dictionary) -> void:
