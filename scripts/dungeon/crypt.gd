@@ -235,6 +235,14 @@ func _open_chest(main: Node) -> void:
 		var a := TAU * k / 8.0
 		main._drop("ash", reward / 8, at + Vector3(cos(a), 0, sin(a)) * 1.6)
 	main.hud.toast("Sandıktan %d Kül özü çıktı" % reward)
+	# Silah ödülü: bu zindanın silahı (scripts/weapon_data.gd), ilk açılışta bir kez
+	var WD := preload("res://scripts/weapon_data.gd")
+	for wid in WD.ORDER:
+		var w: Dictionary = WD.WEAPONS[wid]
+		if w["source"] == "dungeon" and w["dungeon"] == dungeon_id and main.player.grant_weapon(wid):
+			FX.ring(main, at, Color(1.0, 0.95, 0.6, 1.0), 4.0, 0.9, true)
+			main.hud.flash("Yeni silah: %s!\n[I] Silahlar panelinden kuşan." % w["name"], 3.5)
+			main.save_now()
 	# Yüzeye dönüş ışığı
 	_portal = Node3D.new()
 	_portal.position = _chest.position + Vector3(0, 0, 4.5)
