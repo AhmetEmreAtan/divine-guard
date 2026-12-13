@@ -31,6 +31,10 @@ func _ready() -> void:
 	_build_select_screen()
 	_show_title()
 	Music.play("menu")
+	# Hikâye girişinden dönüldü: Aurel'in sunduğu yollardan birini seç
+	if GameState.intro_to_select:
+		GameState.intro_to_select = false
+		_show_select()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -40,7 +44,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if _has_save:
 			_continue_game()
 		else:
-			_show_select()
+			_new_game()
 	elif _select_screen.visible:
 		if event.keycode == KEY_ESCAPE:
 			_show_title()
@@ -79,7 +83,7 @@ func _build_title_screen() -> void:
 	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
 	buttons.add_theme_constant_override("separation", 12)
 	_title_screen.add_child(buttons)
-	var start := _button("Yeni Oyun", _show_select)
+	var start := _button("Yeni Oyun", _new_game)
 	var save: Dictionary = SaveGame.load_data()
 	if not save.is_empty():
 		var cname: String = ClassData.CLASSES.get(save.get("class_id", ""), {}).get("name", "?")
@@ -238,11 +242,17 @@ func _continue_game() -> void:
 	get_tree().change_scene_to_file("res://main.tscn")
 
 
+## Yeni oyun önce hikâye girişini (Önsöz) oynatır; giriş bitince sınıf seçimine dönülür.
+func _new_game() -> void:
+	get_tree().change_scene_to_file("res://intro.tscn")
+
+
 func _start_game() -> void:
 	if _selected == "" or not ClassData.CLASSES[_selected]["playable"]:
 		return
 	SaveGame.clear()
 	GameState.continue_save = false
+	GameState.village_intro = true
 	GameState.selected_class = _selected
 	get_tree().change_scene_to_file("res://main.tscn")
 

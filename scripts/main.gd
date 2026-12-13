@@ -48,6 +48,8 @@ var minimap: Control
 ## Zindanlar (scripts/dungeon/): girişler, iniş/çıkış, içerideyken dalgalar durur.
 var dungeons: Node
 var _talk_id := ""
+## Yeni oyunun köy girişi: Elara (ve Mira) ile kısa tanışma. Boş değilken oyun bekler.
+var _intro_lines: Array = []
 
 
 func _ready() -> void:
@@ -107,6 +109,10 @@ func _ready() -> void:
 				villagers.set_hearth_level(hl)
 			minimap.load_string(d.get("map", ""))
 			hud.toast("Kayıt yüklendi")
+		GameState.village_intro = false
+	elif GameState.village_intro:
+		GameState.village_intro = false
+		call_deferred("_start_village_intro")
 	player.leveled_up.connect(func(_l, _u): save_now())
 
 	dungeons = Node.new()
@@ -165,7 +171,9 @@ func _process(delta: float) -> void:
 		save_now()
 		get_tree().change_scene_to_file("res://menu.tscn")
 		return
-	if _respawning:
+	if not _intro_lines.is_empty() or _respawning:
+		if not _intro_lines.is_empty():
+			_update_village_intro()
 		return
 	_autosave_t -= delta
 	if _autosave_t <= 0.0:
@@ -184,6 +192,47 @@ func _process(delta: float) -> void:
 		_next_wave_timer -= delta
 		if _next_wave_timer <= 0.0:
 			_start_next_wave()
+
+
+# ---------------------------------------------------------------- Köy girişi (yalnızca yeni oyun)
+
+func _start_village_intro() -> void:
+	player.set_physics_process(false)
+	hud.set_prompt("")
+	villagers.face("elara", player.global_position)
+	villagers.face("mira", player.global_position)
+	_intro_lines = [
+		["Rahibe Elara", "Demek sana gitti. Aurel son kıvılcımını sana verdi."],
+		["Alden", "Ben kimseyim. Bir dakika önce yıkıntıların arasında yatıyordum."],
+		["Rahibe Elara", "Muhafızların hepsi öyle başladı. Bu Ocak, Muhafızların ilk tapınağından getirilen bir kıvılcımla yanar. Yandığı sürece sis içeri giremez."],
+		["Rahibe Elara", "Ama kristal bölündü ve Ocak aç. Şafak Kristali'nin parçalarını geri getirmezsek birkaç güne kalmaz söner."],
+		["Demirci Mira", "Alden! Yaşıyorsun! ...Bununla mı dünyayı kurtaracaksın? O paslı kılıçla?"],
+		["Alden", "Başka kılıcım yok."],
+		["Demirci Mira", "Şimdilik. Sisten Kül özü getir, örsümde ağzını açarım."],
+		["Rahibe Elara", "Parçalardan biri Kül Ovası'ndaki eski mezarlığa düştü. Onu Mezar Bekçisi taşıyor. Köyden çık ve sisin içindeki ölülerle savaş; Bekçi er geç ortaya çıkar."],
+		["Rahibe Elara", "Düşersen Ocak seni geri çağırır. Yaralanınca buraya dön: ateş iksirlerini doldurur. Git, Alden."],
+	]
+	_show_intro_line()
+
+
+func _show_intro_line() -> void:
+	var l: Array = _intro_lines[0]
+	hud.show_dialog("%s   ·   [E] devam" % l[0], l[1], 9999.0)
+
+
+func _update_village_intro() -> void:
+	if not (Input.is_action_just_pressed("interact") or Input.is_action_just_pressed("jump")
+			or Input.is_action_just_pressed("attack") or Input.is_action_just_pressed("ui_accept")):
+		return
+	_intro_lines.pop_front()
+	if not _intro_lines.is_empty():
+		_show_intro_line()
+		return
+	hud.hide_dialog()
+	player.set_physics_process(true)
+	hud.flash("Görev: Mezar Bekçisi\nKöyden çık, sisin içinde savaş.\nİlk kristal parçasını Ocak'a getir.", 5.0)
+	hud.toast("WASD yürü · Sol tık saldır · Sağ tık ağır vuruş · Ctrl/Q atıl · Space zıpla · M harita")
+	save_now()
 
 
 # ---------------------------------------------------------------- Ocak
