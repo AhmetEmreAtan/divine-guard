@@ -1,14 +1,26 @@
 extends Camera3D
-## Hedefi yukarıdan, hafif açılı takip eden kamera. Kısa sarsıntı desteği var.
+## Hedefi izometrik ortografik açıdan takip eden kamera (45° yatay, ~35° aşağı bakış).
+## Kısa sarsıntı desteği var.
+
+const ISO_YAW_DEG := 45.0
+const ISO_PITCH_DEG := 35.26
+const DISTANCE := 30.0
 
 var target: Node3D
-var offset := Vector3(0, 16, 10)
+var view_size := 14.0  # ekranda dikeyde görünen dünya genişliği (metre)
 var follow_speed := 6.0
+var offset := Vector3.ZERO
 var _shake := 0.0
 
 
 func _ready() -> void:
-	fov = 50.0
+	projection = PROJECTION_ORTHOGONAL
+	size = view_size
+	near = 0.1
+	far = 200.0
+	var yaw := deg_to_rad(ISO_YAW_DEG)
+	var pitch := deg_to_rad(ISO_PITCH_DEG)
+	offset = Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * DISTANCE
 	current = true
 	if target:
 		global_position = target.global_position + offset

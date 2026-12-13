@@ -1,11 +1,13 @@
 extends CharacterBody3D
-## Oyuncu (Alden, Kutsal Savaşçı): WASD ile hareket, fareye dönme, kılıç savurma,
+## Oyuncu (Alden): WASD ile hareket, fareye dönme, kılıç savurma,
 ## atılma (dash), can ve dört ilahi yetenek (Shift, C, X, Z).
 
 signal health_changed(current: float, maximum: float)
 signal died
 
 const SkillData := preload("res://scripts/skill_data.gd")
+const CharacterModel := preload("res://scripts/character_model.gd")
+const GameState := preload("res://scripts/game_state.gd")
 
 const SPEED := 7.0
 const ACCEL := 40.0
@@ -39,7 +41,7 @@ var _aura_reduction := 0.0
 var _aura_mesh: MeshInstance3D
 
 var _visual: Node3D
-var _body_mat: StandardMaterial3D
+var _speed_light: OmniLight3D
 var _sword_pivot: Node3D
 
 
@@ -60,31 +62,19 @@ func _ready() -> void:
 	_visual = Node3D.new()
 	add_child(_visual)
 
-	_body_mat = StandardMaterial3D.new()
-	_body_mat.albedo_color = Color(0.25, 0.6, 1.0)
-	var body := MeshInstance3D.new()
-	var cm := CapsuleMesh.new()
-	cm.radius = 0.45
-	cm.height = 1.6
-	body.mesh = cm
-	body.position.y = 0.8
-	body.material_override = _body_mat
-	_visual.add_child(body)
+	# 3D Alden modeli: seçilen ilahi yola göre kıyafet ve silah değişir (yüzü -Z'ye bakar)
+	_visual.add_child(CharacterModel.build(GameState.selected_class))
 
-	# Yön göstergesi: önde küçük "vizör"
-	var visor := MeshInstance3D.new()
-	var vm := BoxMesh.new()
-	vm.size = Vector3(0.5, 0.15, 0.2)
-	visor.mesh = vm
-	visor.position = Vector3(0, 1.25, -0.4)
-	var visor_mat := StandardMaterial3D.new()
-	visor_mat.albedo_color = Color(1, 0.85, 0.4)
-	visor_mat.emission_enabled = true
-	visor_mat.emission = Color(1, 0.8, 0.3)
-	visor.material_override = visor_mat
-	_visual.add_child(visor)
+	# Divine Speed açıkken karakterin etrafında yanan altın ışık
+	_speed_light = OmniLight3D.new()
+	_speed_light.light_color = Color(1.0, 0.85, 0.4)
+	_speed_light.light_energy = 1.5
+	_speed_light.omni_range = 2.5
+	_speed_light.position.y = 1.0
+	_speed_light.visible = false
+	_visual.add_child(_speed_light)
 
-	# Kılıç
+	# Kılıç savurma izi
 	_sword_pivot = Node3D.new()
 	_sword_pivot.position.y = 0.9
 	_visual.add_child(_sword_pivot)
@@ -93,11 +83,8 @@ func _ready() -> void:
 	bm.size = Vector3(0.12, 0.06, 1.5)
 	blade.mesh = bm
 	blade.position = Vector3(0.0, 0.0, -1.05)
-	var blade_mat := StandardMaterial3D.new()
-	blade_mat.albedo_color = Color(0.85, 0.9, 1.0)
-	blade_mat.metallic = 0.8
-	blade_mat.roughness = 0.25
-	blade.material_override = blade_mat
+	# Savurma izi: kılıcın bıraktığı yarı saydam ışık
+	blade.material_override = _glow_material(Color(1.0, 0.9, 0.6, 0.45))
 	_sword_pivot.add_child(blade)
 	_sword_pivot.rotation_degrees.y = 60.0
 	_sword_pivot.visible = false
@@ -128,6 +115,9 @@ func _physics_process(delta: float) -> void:
 
 	var input := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	var move_dir := Vector3(input.x, 0, input.y)
+	# İzometrik kamera: W ekranda yukarı gitsin diye girdiyi kameranın yatay açısına çevir
+	if camera:
+		move_dir = move_dir.rotated(Vector3.UP, camera.global_rotation.y)
 
 	_update_facing(move_dir)
 
@@ -221,7 +211,6 @@ func take_damage(amount: float, from_dir: Vector3) -> void:
 		camera.shake(0.3)
 	if health <= 0.0:
 		_dead = true
-		_body_mat.albedo_color = Color(0.3, 0.3, 0.35)
 		_visual.visible = true
 		var tw := create_tween()
 		tw.tween_property(_visual, "rotation_degrees:x", -90.0, 0.4)
@@ -246,7 +235,7 @@ func _update_skills(delta: float) -> void:
 
 	if speed_timer > 0.0:
 		speed_timer = max(speed_timer - delta, 0.0)
-		_body_mat.emission = Color(1.0, 0.85, 0.4) * 0.6 if speed_timer > 0.0 else Color.BLACK
+		_speed_light.visible = speed_timer > 0.0
 	if aura_timer > 0.0:
 		aura_timer = max(aura_timer - delta, 0.0)
 		_aura_mesh.visible = aura_timer > 0.0
@@ -260,7 +249,7 @@ func _cast(id: String) -> void:
 		"divine_speed":
 			_speed_bonus = st["bonus"]
 			speed_timer = st["duration"]
-			_body_mat.emission_enabled = true
+			_speed_light.visible = true
 			_ring_effect(Color(1.0, 0.9, 0.5, 0.7), 1.8, 0.35)
 		"divine_heal":
 			health = min(health + st["heal"], max_health)
