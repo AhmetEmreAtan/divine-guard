@@ -252,7 +252,8 @@ func _start_next_wave() -> void:
 			_spawn_enemy("skeleton")
 		return
 	hud.set_wave(wave)
-	# Dalga bileşimi (T): iskeletler; 2. dalgadan okçu ve kül devi; 3. dalgadan fare sürüsü
+	# Dalga bileşimi (T): iskeletler; 2. dalgadan okçu ve tazı sürüsü; 3. dalgadan leş faresi
+	# sürüsü ve Solgun Rahip; 4. dalgadan kül devi
 	var count := 2 + wave * 2
 	for i in count:
 		var k := "skeleton"
@@ -263,6 +264,15 @@ func _start_next_wave() -> void:
 		var c := _spawn_pos(SPAWN_MIN, SPAWN_MAX)
 		for i in 3 + wave / 3:
 			_spawn_enemy("rat", c + Vector3(randf_range(-1.5, 1.5), 0, randf_range(-1.5, 1.5)))
+	# Kül Tazısı sürüsü: 2. dalgadan itibaren çift dalgalarda, 6. dalgadan 3'lü
+	if wave >= 2 and wave % 2 == 0:
+		var hc := _spawn_pos(SPAWN_MIN, SPAWN_MAX)
+		for i in (2 if wave < 6 else 3):
+			_spawn_enemy("hound", hc + Vector3(randf_range(-2.0, 2.0), 0, randf_range(-2.0, 2.0)))
+	# Solgun Rahip: 3. dalgadan 1, 8. dalgadan 2
+	if wave >= 3:
+		for i in (1 if wave < 8 else 2):
+			_spawn_enemy("priest", _spawn_pos(SPAWN_MAX, SPAWN_MAX + 3.0))
 
 
 func _spawn_pos(min_d: float, max_d: float) -> Vector3:
@@ -277,7 +287,7 @@ func _spawn_pos(min_d: float, max_d: float) -> Vector3:
 	return pos
 
 
-func _spawn_enemy(kind: String, at := Vector3.INF) -> void:
+func _spawn_enemy(kind: String, at := Vector3.INF) -> CharacterBody3D:
 	var enemy := CharacterBody3D.new()
 	enemy.set_script(EnemyScript)
 	enemy.kind = kind
@@ -286,6 +296,17 @@ func _spawn_enemy(kind: String, at := Vector3.INF) -> void:
 	enemy.position = _spawn_pos(SPAWN_MIN, SPAWN_MAX) if at == Vector3.INF else at
 	add_child(enemy)
 	enemy.died.connect(_on_enemy_died)
+	if kind == "priest":
+		enemy.raise_dead.connect(_on_priest_raise)
+	return enemy
+
+
+## Solgun Rahip bir kemik yığınını diriltti: aynı yerde iskelet kalkar (az puan, bir daha dirilmez).
+func _on_priest_raise(pos: Vector3) -> void:
+	FX.ring(self, pos, Color(0.55, 1.0, 0.75, 0.8), 1.8, 0.5, true)
+	var e := _spawn_enemy("skeleton", pos)
+	e.raised = true
+	e.points = 3
 
 
 func _spawn_boss() -> void:

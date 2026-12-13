@@ -3,18 +3,30 @@ extends CharacterBody3D
 ## "is_brute" iri, yavaş, dayanıklı ve daha sert vuran bir türdür.
 ## "is_boss" Mezar Bekçisi: Kül Ovası'nın komutanı. Yere vurma (kırmızı daire uyarısı) yapar,
 ## canı yarıya ve çeyreğe inince iskelet çağırır, ölünce Şafak Kristali parçası düşürür.
+## "hound" Kül Tazısı: sürüyle gelir, oyuncunun çevresinde döner, kırmızı çizgiyle uyarıp sıçrar.
+## "priest" Solgun Rahip: uzakta durur, ölen iskeletleri diriltir, yakın dostlarına kemik kalkanı
+## verir, solgun ışık küresi atar. Vurulunca büyüsü bozulur.
+##
+## Uyarı (Arkham tarzı): her saldırıdan önce başın üstünde şimşek işareti çıkar.
+##   Beyaz = normal (vurarak bozulur ya da atılarak kaçılır), Kırmızı = bozulmaz (atıl!),
+##   Sarı = menzilli (yerde gideceği çizgi de görünür).
 
 signal died(points: int, pos: Vector3, brute: bool)
 signal summon(pos: Vector3, count: int)
+signal raise_dead(pos: Vector3)
 
 const FX := preload("res://scripts/fx.gd")
 const EnemyModel := preload("res://scripts/enemy_model.gd")
 const EnemyArrow := preload("res://scripts/enemy_arrow.gd")
+const MK := preload("res://scripts/world/mesh_kit.gd")
 
-enum State { CHASE, WINDUP, RECOVER, STAGGER, DEAD, SLAM }
+enum State { CHASE, WINDUP, RECOVER, STAGGER, DEAD, SLAM, LEAP, CAST }
+enum Warn { WHITE, RED, YELLOW }
+const WARN_COLORS := [Color(0.92, 0.97, 1.0), Color(1.0, 0.18, 0.12), Color(1.0, 0.82, 0.2)]
 
 var target: Node3D
-## skeleton (iskelet savaşçı), archer (iskelet okçu), rat (kül faresi), brute (kül devi), boss
+## skeleton (iskelet savaşçı), archer (iskelet okçu), rat (leş faresi), brute (kül devi),
+## hound (Kül Tazısı), priest (Solgun Rahip), boss
 var kind := "skeleton"
 var is_brute := false
 var radius := 0.5
@@ -36,6 +48,29 @@ var _slam_mat: StandardMaterial3D
 var _summons_left := [0.5, 0.25]
 const SLAM_RADIUS := 4.2
 const SLAM_WINDUP := 1.0
+
+## Rahibin dirilttiği iskelet: az puan verir, ikinci kez dirilemez.
+var raised := false
+## Kemik kalkanı (Solgun Rahip verir): hasarı önce bu emer.
+var shield := 0.0
+var _shield_mesh: MeshInstance3D
+var _ability_cd := 3.0
+var _raises_left := 2
+var _cast_kind := ""
+var _cast_corpse: Node3D
+var _cast_marker: MeshInstance3D
+var _leap_cd := 2.0
+var _leap_dir := Vector3.FORWARD
+var _leap_hit := false
+var _orbit := 1.0
+
+# Uyarı işareti ve yer çizgisi
+var _warn: MeshInstance3D
+var _warn_mat: StandardMaterial3D
+var _warn_kind := Warn.WHITE
+var _aim_line: MeshInstance3D
+var _aim_mat: StandardMaterial3D
+var _aim_len := 6.0
 
 # Yargı Mührü: işaretli düşman fazla hasar alır
 var mark_timer := 0.0
@@ -76,7 +111,26 @@ func _ready() -> void:
 		attack_range = 1.0
 		windup_time = 0.3
 		points = 4
-		_base_color = Color(0.55, 0.5, 0.48)
+		_base_color = Color(0.5, 0.52, 0.42)  # çürümüş, yeşilimsi gri
+	elif kind == "hound":
+		radius = 0.42
+		speed = randf_range(6.0, 6.8)
+		max_hp = 18.0
+		damage = 7.0
+		attack_range = 7.5
+		windup_time = 0.6
+		points = 8
+		_leap_cd = randf_range(1.0, 2.5)
+		_orbit = 1.0 if randf() < 0.5 else -1.0
+		_base_color = Color(0.8, 0.76, 0.68)
+	elif kind == "priest":
+		speed = 2.8
+		max_hp = 30.0
+		damage = 6.0
+		attack_range = 12.0
+		windup_time = 0.8
+		points = 15
+		_shot_cd = 2.5
 	elif is_brute:
 		radius = 0.85
 		speed = 2.4
@@ -113,6 +167,8 @@ func _ready() -> void:
 	_mat.emission_enabled = true
 	_mat.emission = Color.BLACK
 	var h_model := 1.6 * (radius / 0.5) if kind != "rat" else 0.9
+	if kind == "hound" or kind == "priest":
+		h_model = 1.6
 	if kind == "boss":
 		h_model = 3.4
 	elif kind == "brute":
@@ -163,6 +219,46 @@ func _ready() -> void:
 	_mark_mesh.visible = false
 	add_child(_mark_mesh)
 
+	# Kemik kalkanı: gövdeyi saran soluk halka
+	_shield_mesh = MeshInstance3D.new()
+	var sm := TorusMesh.new()
+	sm.inner_radius = radius + 0.15
+	sm.outer_radius = radius + 0.3
+	sm.rings = 16
+	sm.ring_segments = 4
+	_shield_mesh.mesh = sm
+	_shield_mesh.material_override = FX.glow_material(Color(0.75, 0.95, 0.9, 0.55))
+	_shield_mesh.position.y = h * 0.5
+	_shield_mesh.visible = false
+	add_child(_shield_mesh)
+
+	# Arkham tarzı uyarı: başın üstünde şimşek
+	_warn = MeshInstance3D.new()
+	_warn.mesh = _bolt_mesh()
+	_warn_mat = StandardMaterial3D.new()
+	_warn_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_warn_mat.vertex_color_use_as_albedo = true
+	_warn_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	_warn_mat.no_depth_test = true
+	_warn_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_warn_mat.render_priority = 10
+	_warn.material_override = _warn_mat
+	_warn.position.y = maxf(h, h_model) + (0.75 if not is_boss else 1.1)
+	_warn.visible = false
+	add_child(_warn)
+
+	# Yer çizgisi: menzilli saldırının ve tazı sıçramasının gideceği yol
+	if kind in ["archer", "priest", "hound"]:
+		_aim_line = MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.18 if kind != "hound" else 0.5, 0.02, 1.0)
+		_aim_line.mesh = bm
+		_aim_mat = FX.glow_material(Color(1, 1, 1, 0.0))
+		_aim_line.material_override = _aim_mat
+		_aim_line.position.y = 0.06
+		_aim_line.visible = false
+		add_child(_aim_line)
+
 
 func _physics_process(delta: float) -> void:
 	if _state == State.DEAD:
@@ -188,6 +284,11 @@ func _physics_process(delta: float) -> void:
 				_state = State.SLAM
 				_timer = SLAM_WINDUP
 				_slam_disc.visible = true
+				_show_warning(Warn.RED)
+			elif kind == "hound":
+				move = _hound_chase(delta, dist, dir)
+			elif kind == "priest":
+				move = _priest_chase(delta, dist, dir)
 			elif kind == "archer":
 				# Mesafeyi korur: çok yakınsa geri çekilir, uzaksa yaklaşır, arada yan yana kayıp ok atar
 				_shot_cd -= delta
@@ -198,11 +299,9 @@ func _physics_process(delta: float) -> void:
 				else:
 					move = dir.cross(Vector3.UP) * _strafe * speed * 0.4
 					if _shot_cd <= 0.0:
-						_state = State.WINDUP
-						_timer = windup_time
+						_begin_windup(Warn.YELLOW)
 			elif dist <= attack_range:
-				_state = State.WINDUP
-				_timer = windup_time
+				_begin_windup(Warn.RED if (is_brute or is_boss) else Warn.WHITE)
 			else:
 				move = dir * speed
 		State.WINDUP:
@@ -210,6 +309,15 @@ func _physics_process(delta: float) -> void:
 			var k := 1.0 - _timer / windup_time
 			_mat.emission = Color(1.0, 0.6, 0.1) * k * 1.5
 			_visual.scale = Vector3.ONE * (1.0 + 0.12 * k)
+			if kind == "hound":
+				# Son %30'da yön kilitlenir: zamanında atılan kaçar
+				if k < 0.7:
+					_leap_dir = dir
+				_visual.rotation.y = atan2(-_leap_dir.x, -_leap_dir.z)
+				_update_aim(_leap_dir, k)
+			elif _aim_line:
+				_visual.rotation.y = atan2(-dir.x, -dir.z)
+				_update_aim(dir, k)
 			if _timer <= 0.0:
 				_strike(dist, dir)
 		State.SLAM:
@@ -219,6 +327,24 @@ func _physics_process(delta: float) -> void:
 			_visual.scale = Vector3(1.0 + 0.1 * k, 1.0 + 0.25 * k, 1.0 + 0.1 * k)
 			if _timer <= 0.0:
 				_slam(dist, dir)
+		State.LEAP:
+			_timer -= delta
+			move = _leap_dir * 17.0
+			if not _leap_hit and dist <= radius + 0.7 and target.has_method("take_damage"):
+				_leap_hit = true
+				target.take_damage(damage, _leap_dir)
+			if _timer <= 0.0:
+				_state = State.RECOVER
+				_timer = 0.9
+				_visual.rotation.x = 0.0
+		State.CAST:
+			_timer -= delta
+			var k := 1.0 - _timer / 1.3
+			_mat.emission = Color(0.5, 1.0, 0.8) * k
+			if _cast_marker:
+				_cast_marker.scale = Vector3.ONE * (0.4 + 0.8 * k)
+			if _timer <= 0.0:
+				_finish_cast()
 		State.RECOVER, State.STAGGER:
 			_timer -= delta
 			if _timer <= 0.0:
@@ -235,15 +361,28 @@ func _physics_process(delta: float) -> void:
 func _strike(dist: float, dir: Vector3) -> void:
 	_visual.scale = Vector3.ONE
 	_mat.emission = Color.BLACK
-	if kind == "archer":
+	_hide_warning()
+	if kind == "hound":
+		_state = State.LEAP
+		_timer = 0.38
+		_leap_hit = false
+		_leap_cd = randf_range(2.0, 3.5)
+		_visual.rotation.x = deg_to_rad(-12)
+		return
+	if kind == "archer" or kind == "priest":
 		var a := Node3D.new()
 		a.set_script(EnemyArrow)
 		a.dir = dir
 		a.damage = damage
 		a.target = target
+		if kind == "priest":
+			a.speed = 9.0
+			a.max_range = 14.0
+			a.orb = true
+			a.color = Color(0.65, 1.0, 0.85, 0.95)
 		a.position = global_position + dir * 0.6 + Vector3(0, 1.0, 0)
 		get_parent().add_child(a)
-		_shot_cd = randf_range(1.8, 2.6)
+		_shot_cd = randf_range(1.8, 2.6) if kind == "archer" else randf_range(2.8, 3.6)
 		_strafe = -_strafe if randf() < 0.4 else _strafe
 		_state = State.RECOVER
 		_timer = 0.3
@@ -258,6 +397,7 @@ func _strike(dist: float, dir: Vector3) -> void:
 
 func _slam(dist: float, dir: Vector3) -> void:
 	_visual.scale = Vector3.ONE
+	_hide_warning()
 	_slam_disc.visible = false
 	_slam_cd = randf_range(5.0, 7.0)
 	FX.ring(get_parent(), global_position, Color(1.0, 0.5, 0.3, 0.8), SLAM_RADIUS, 0.35)
@@ -275,6 +415,17 @@ func take_hit(amount: float, from_dir: Vector3, crit := false) -> void:
 		return
 	if mark_timer > 0.0:
 		amount *= 1.0 + mark_amp
+	if shield > 0.0:
+		var absorbed := minf(shield, amount)
+		shield -= absorbed
+		amount -= absorbed
+		if shield <= 0.0:
+			_shield_mesh.visible = false
+			FX.ring(get_parent(), global_position, Color(0.8, 1.0, 0.95, 0.8), radius + 0.8, 0.3)
+		if amount <= 0.0:
+			FX.float_text(get_parent(), global_position + Vector3(0, 1.6, 0), "kalkan", Color(0.75, 0.95, 0.9))
+			_flash()
+			return
 	hp -= amount
 	FX.damage_number(get_parent(), global_position, amount, crit, Color(1, 0.75, 1.0) if mark_timer > 0.0 else Color.WHITE)
 	_knock = from_dir * (1.2 if is_boss else (9.0 if not is_brute else 4.0))
@@ -288,7 +439,12 @@ func take_hit(amount: float, from_dir: Vector3, crit := false) -> void:
 		_summons_left.pop_front()
 		summon.emit(global_position, 3)
 	# Sıradan düşmanlar vurulunca saldırısı bozulur, iri olanlar ve boss bozulmaz.
+	# Tazı sıçrarken ve sıçramaya hazırlanırken bozulmaz (kırmızı uyarı).
+	if kind == "hound" and _state in [State.WINDUP, State.LEAP]:
+		return
 	if not is_brute and not is_boss:
+		_cancel_cast()
+		_hide_warning()
 		_state = State.STAGGER
 		_timer = 0.25
 		_visual.scale = Vector3.ONE
@@ -326,6 +482,8 @@ func pull_toward(pos: Vector3) -> void:
 	var to := pos - global_position
 	to.y = 0
 	_knock = to.normalized() * min(to.length() * 4.0, 14.0)
+	_cancel_cast()
+	_hide_warning()
 	_state = State.STAGGER
 	_timer = 0.3
 	_visual.scale = Vector3.ONE
@@ -345,8 +503,13 @@ func _die() -> void:
 	collision_mask = 0
 	_hp_bar.visible = false
 	_mark_mesh.visible = false
+	_shield_mesh.visible = false
+	_hide_warning()
+	_cancel_cast()
 	if _slam_disc:
 		_slam_disc.visible = false
+	if kind in ["skeleton", "archer"] and not raised:
+		_leave_corpse()
 	died.emit(points, global_position, is_brute)
 	var tw := create_tween()
 	tw.set_parallel(true)
@@ -354,3 +517,241 @@ func _die() -> void:
 	tw.tween_property(_mat, "albedo_color", Color(0.2, 0.05, 0.05), 0.25)
 	tw.chain().tween_interval(0.5)
 	tw.chain().tween_callback(queue_free)
+
+
+# ---------------------------------------------------------------- Uyarı (Arkham tarzı)
+
+func _begin_windup(w: int) -> void:
+	_state = State.WINDUP
+	_timer = windup_time
+	_show_warning(w)
+
+
+func _show_warning(w: int) -> void:
+	_warn_kind = w
+	var c: Color = WARN_COLORS[w]
+	_warn.mesh = _bolt_mesh(c)
+	_warn.visible = true
+	_warn.scale = Vector3.ZERO
+	var tw := create_tween()
+	var big := 1.6 if is_boss else 1.0
+	tw.tween_property(_warn, "scale", Vector3.ONE * 1.35 * big, 0.08)
+	tw.tween_property(_warn, "scale", Vector3.ONE * big, 0.1)
+	if _aim_line:
+		_aim_mat.albedo_color = Color(c.r, c.g, c.b, 0.0)
+
+
+func _hide_warning() -> void:
+	if _warn:
+		_warn.visible = false
+	if _aim_line:
+		_aim_line.visible = false
+
+
+func _update_aim(d: Vector3, k: float) -> void:
+	var length := 7.0 if kind == "hound" else 11.0
+	_aim_line.visible = true
+	_aim_line.scale.z = length
+	_aim_line.rotation.y = atan2(d.x, d.z)
+	_aim_line.position = Vector3(d.x * length * 0.5, 0.06, d.z * length * 0.5)
+	_aim_mat.albedo_color.a = 0.1 + 0.35 * k
+
+
+## Şimşek simgesi: koyu kenarlı, renkli dolgu; arkasında Arkham'daki gibi iki kısa ışın.
+static var _bolt_cache := {}
+static func _bolt_mesh(c := Color.WHITE) -> ArrayMesh:
+	var key := c.to_html()
+	if _bolt_cache.has(key):
+		return _bolt_cache[key]
+	var poly := PackedVector2Array([
+		Vector2(-0.06, 0.5), Vector2(0.17, 0.5), Vector2(0.04, 0.1), Vector2(0.19, 0.1),
+		Vector2(-0.1, -0.52), Vector2(0.0, -0.04), Vector2(-0.16, -0.04)])
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var outline := Color(0.05, 0.03, 0.03)
+	# Işınlar (sol ve sağ, kısa çizgiler)
+	for side in [-1.0, 1.0]:
+		for i in 3:
+			var a := deg_to_rad(-30.0 + i * 30.0)
+			var dir2 := Vector2(cos(a) * side, sin(a))
+			var p0 := dir2 * 0.32
+			var p1 := dir2 * 0.48
+			var n := Vector2(-dir2.y, dir2.x) * 0.03
+			_quad(st, p0 - n, p1 - n, p1 + n, p0 + n, -0.002, c)
+	for k in 8:
+		var o := Vector2.RIGHT.rotated(TAU * k / 8.0) * 0.045
+		_poly(st, poly, 1.0, o, -0.001, outline)
+	_poly(st, poly, 1.0, Vector2.ZERO, 0.0, c)
+	var m := st.commit()
+	_bolt_cache[key] = m
+	return m
+
+
+static func _poly(st: SurfaceTool, poly: PackedVector2Array, sc: float, off: Vector2, z: float, c: Color) -> void:
+	var idx := Geometry2D.triangulate_polygon(poly)
+	for i in idx:
+		var p := poly[i] * sc + off
+		st.set_color(c)
+		st.add_vertex(Vector3(p.x, p.y, z))
+
+
+static func _quad(st: SurfaceTool, a: Vector2, b: Vector2, c2: Vector2, d: Vector2, z: float, c: Color) -> void:
+	for p in [a, b, c2, a, c2, d]:
+		st.set_color(c)
+		st.add_vertex(Vector3(p.x, p.y, z))
+
+
+# ---------------------------------------------------------------- Kül Tazısı
+
+func _hound_chase(delta: float, dist: float, dir: Vector3) -> Vector3:
+	_leap_cd -= delta
+	if dist > 7.5:
+		return dir * speed
+	if _leap_cd <= 0.0:
+		_leap_dir = dir
+		_begin_windup(Warn.RED)
+		return Vector3.ZERO
+	# Çevresinde dön, 4,5-6 m arasında kal
+	var tangent := dir.cross(Vector3.UP) * _orbit
+	var radial := dir * clampf(dist - 5.2, -1.0, 1.0)
+	_visual.rotation.y = atan2(-(tangent.x + radial.x), -(tangent.z + radial.z))
+	return (tangent * 0.8 + radial).normalized() * speed * 0.75
+
+
+# ---------------------------------------------------------------- Solgun Rahip
+
+func _priest_chase(delta: float, dist: float, dir: Vector3) -> Vector3:
+	_ability_cd -= delta
+	_shot_cd -= delta
+	if _ability_cd <= 0.0:
+		var corpse := _find_corpse(12.0) if _raises_left > 0 else null
+		if corpse:
+			_start_cast("raise", corpse)
+			return Vector3.ZERO
+		if _shield_allies(true) > 0:
+			_start_cast("shield", null)
+			return Vector3.ZERO
+		_ability_cd = 1.0
+	if dist > 11.0:
+		return dir * speed
+	if dist < 6.0:
+		return -dir * speed * 0.9
+	if _shot_cd <= 0.0:
+		_begin_windup(Warn.YELLOW)
+		return Vector3.ZERO
+	return dir.cross(Vector3.UP) * _strafe * speed * 0.35
+
+
+func _find_corpse(max_d: float) -> Node3D:
+	var best: Node3D = null
+	var best_d := max_d
+	for c in get_tree().get_nodes_in_group("corpses"):
+		var d := global_position.distance_to(c.global_position)
+		if d < best_d:
+			best = c
+			best_d = d
+	return best
+
+
+## Yakındaki kalkansız dostları sayar; check_only false ise kalkanı verir.
+func _shield_allies(check_only: bool) -> int:
+	var n := 0
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e == self or e.is_boss or e.kind == "priest" or e.shield > 0.0:
+			continue
+		if global_position.distance_to(e.global_position) > 12.0:
+			continue
+		if not check_only:
+			e.give_shield(15.0 if not e.is_brute else 30.0)
+			FX.bolt(get_parent(), e.global_position, Color(0.7, 1.0, 0.9, 0.7), 0.12)
+		n += 1
+		if n >= 3:
+			break
+	return n
+
+
+func give_shield(amount: float) -> void:
+	shield = amount
+	_shield_mesh.visible = true
+
+
+func _start_cast(what: String, corpse: Node3D) -> void:
+	_state = State.CAST
+	_timer = 1.3
+	_cast_kind = what
+	_cast_corpse = corpse
+	var at := corpse.global_position if corpse else global_position
+	if corpse:
+		corpse.remove_from_group("corpses")  # başka rahip almasın
+	_cast_marker = MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 1.0
+	cm.bottom_radius = 1.0
+	cm.height = 0.02
+	cm.radial_segments = 20
+	cm.rings = 1
+	_cast_marker.mesh = cm
+	_cast_marker.material_override = FX.glow_material(Color(0.55, 1.0, 0.75, 0.35))
+	get_parent().add_child(_cast_marker)
+	_cast_marker.global_position = at + Vector3(0, 0.05, 0)
+	_cast_marker.scale = Vector3.ONE * 0.4
+
+
+func _finish_cast() -> void:
+	_mat.emission = Color.BLACK
+	if _cast_kind == "raise" and is_instance_valid(_cast_corpse):
+		_raises_left -= 1
+		raise_dead.emit(_cast_corpse.global_position)
+		_cast_corpse.queue_free()
+	elif _cast_kind == "shield":
+		_shield_allies(false)
+		FX.ring(get_parent(), global_position, Color(0.7, 1.0, 0.9, 0.7), 12.0, 0.5)
+	_cast_corpse = null
+	if _cast_marker:
+		_cast_marker.queue_free()
+		_cast_marker = null
+	_ability_cd = randf_range(6.0, 8.0)
+	_state = State.RECOVER
+	_timer = 0.6
+
+
+## Büyü vurulunca bozulur; ceset yerinde kalır, tekrar diriltilebilir.
+func _cancel_cast() -> void:
+	if _state != State.CAST:
+		return
+	if is_instance_valid(_cast_corpse):
+		_cast_corpse.add_to_group("corpses")
+	_cast_corpse = null
+	if _cast_marker:
+		_cast_marker.queue_free()
+		_cast_marker = null
+	_ability_cd = 2.5
+	_mat.emission = Color.BLACK
+
+
+## İskelet ölünce yerde kemik yığını kalır; Solgun Rahip 12 sn içinde onu diriltebilir.
+func _leave_corpse() -> void:
+	var c := Node3D.new()
+	c.add_to_group("corpses")
+	var pile := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.6, 0.08, 0.25)
+	pile.mesh = bm
+	pile.material_override = MK.mat(Color(0.82, 0.79, 0.7))
+	pile.rotation.y = randf() * TAU
+	c.add_child(pile)
+	var skull := MeshInstance3D.new()
+	var sp := SphereMesh.new()
+	sp.radius = 0.13
+	sp.height = 0.24
+	sp.radial_segments = 6
+	sp.rings = 3
+	skull.mesh = sp
+	skull.material_override = MK.mat(Color(0.82, 0.79, 0.7))
+	skull.position = Vector3(0.18, 0.1, 0.05)
+	c.add_child(skull)
+	get_parent().add_child(c)
+	c.global_position = global_position
+	var tw := c.create_tween()
+	tw.tween_interval(12.0)
+	tw.tween_callback(c.queue_free)

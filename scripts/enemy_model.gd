@@ -1,5 +1,6 @@
 extends RefCounted
-## Kül Ovası düşmanlarının low-poly modelleri: iskelet savaşçı, iskelet okçu, kül devi, fare, Mezar Bekçisi.
+## Kül Ovası düşmanlarının low-poly modelleri: iskelet savaşçı, iskelet okçu, kül devi, leş faresi,
+## Kül Tazısı, Solgun Rahip, Mezar Bekçisi. Solgunluk yalnızca ölüleri kaldırır: hepsi kemik ya da çürük.
 ## Kemik parçaları ortak "bone" malzemesini kullanır (vurulunca beyaz yanıp söner, hazırlanırken parlar).
 ## Durağan parçalar MK.bake ile tek modele toplanır (WebGL için az sayıda nesne). Yüzü -Z'ye bakar.
 
@@ -19,6 +20,10 @@ static func build(kind: String, h: float, bone: StandardMaterial3D) -> Node3D:
 	match kind:
 		"rat":
 			_rat(body, bone)
+		"hound":
+			_hound(body, bone)
+		"priest":
+			_priest(body, bone)
 		_:
 			_skeleton(body, bone, kind)
 	MK.bake(body)
@@ -30,6 +35,15 @@ static func build(kind: String, h: float, bone: StandardMaterial3D) -> Node3D:
 	if kind == "rat":
 		for x in [-0.07, 0.07]:
 			MK.add(eyes, MK.sphere(0.035, 4), em, Vector3(x, 0.32, -0.62))
+	elif kind == "hound":
+		for x in [-0.07, 0.07]:
+			MK.add(eyes, MK.sphere(0.04, 4), em, Vector3(x, 0.88, -0.78))
+	elif kind == "priest":
+		var pale := MK.glow(Color(0.45, 0.95, 0.7), 1.2)
+		for x in [-0.06, 0.06]:
+			MK.add(eyes, MK.sphere(0.04, 4), pale, Vector3(x, 1.5, -0.15))
+		# Asanın ucundaki solgun fener
+		MK.add(eyes, MK.sphere(0.11, 6), pale, Vector3(0.38, 1.88, -0.22))
 	else:
 		for x in [-0.07, 0.07]:
 			MK.add(eyes, MK.sphere(0.045, 4), em, Vector3(x, 1.45, -0.16))
@@ -101,4 +115,80 @@ static func _rat(b: Node3D, bone: StandardMaterial3D) -> void:
 		MK.add(b, MK.sphere(0.06, 4), bone, Vector3(x, 0.44, -0.42))
 	for p in [Vector3(-0.15, 0.08, -0.22), Vector3(0.15, 0.08, -0.22), Vector3(-0.15, 0.08, 0.22), Vector3(0.15, 0.08, 0.22)]:
 		MK.add(b, MK.box(Vector3(0.07, 0.16, 0.07)), MK.mat(DARK), p)
-	MK.add(b, MK.box(Vector3(0.04, 0.04, 0.6)), MK.mat(Color("b07a7a")), Vector3(0, 0.22, 0.62), Vector3(15, 0, 0))
+	MK.add(b, MK.box(Vector3(0.04, 0.04, 0.6)), MK.mat(Color("8a7a6a")), Vector3(0, 0.22, 0.62), Vector3(15, 0, 0))
+	# Leş faresi: böğründen çürümüş deri açılmış, kaburgalar görünüyor
+	var rib := MK.mat(Color("ddd6c4"))
+	for i in 3:
+		for x in [-0.19, 0.19]:
+			MK.add(b, MK.box(Vector3(0.03, 0.22, 0.04)), rib, Vector3(x, 0.26, -0.12 + i * 0.12))
+	MK.add(b, MK.box(Vector3(0.1, 0.05, 0.3)), MK.mat(DARK), Vector3(0, 0.41, 0.1))
+
+
+static func _hound(b: Node3D, bone: StandardMaterial3D) -> void:
+	# Kül Tazısı: çıplak kemikli kurt, sırtında kül rengi yele parçaları, uzun kafatası
+	var dark := MK.mat(DARK)
+	var ash := MK.mat(Color("4a4440"))
+	# Omurga ve leğen
+	MK.add(b, MK.box(Vector3(0.08, 0.08, 1.0)), bone, Vector3(0, 0.72, 0.05), Vector3(-4, 0, 0))
+	MK.add(b, MK.box(Vector3(0.3, 0.1, 0.18)), bone, Vector3(0, 0.66, 0.48))
+	# Kaburgalar
+	for i in 4:
+		var z := -0.32 + i * 0.12
+		var w := 0.38 - absf(i - 1.5) * 0.04
+		for x in [-w / 2.0, w / 2.0]:
+			MK.add(b, MK.box(Vector3(0.04, 0.3, 0.05)), bone, Vector3(x, 0.58, z), Vector3(0, 0, -signf(x) * 12))
+	MK.add(b, MK.box(Vector3(0.14, 0.04, 0.4)), bone, Vector3(0, 0.44, -0.14))
+	# Bacaklar (iki parçalı, arkalar kırık açılı)
+	for x in [-0.15, 0.15]:
+		MK.add(b, MK.box(Vector3(0.06, 0.34, 0.06)), bone, Vector3(x, 0.5, -0.3), Vector3(10, 0, 0))
+		MK.add(b, MK.box(Vector3(0.05, 0.34, 0.05)), bone, Vector3(x, 0.18, -0.34), Vector3(-6, 0, 0))
+		MK.add(b, MK.box(Vector3(0.06, 0.32, 0.06)), bone, Vector3(x, 0.52, 0.46), Vector3(-30, 0, 0))
+		MK.add(b, MK.box(Vector3(0.05, 0.32, 0.05)), bone, Vector3(x, 0.2, 0.5), Vector3(25, 0, 0))
+		for zz in [-0.38, 0.56]:
+			MK.add(b, MK.box(Vector3(0.08, 0.04, 0.12)), dark, Vector3(x, 0.02, zz))
+	# Boyun ve kafatası
+	MK.add(b, MK.box(Vector3(0.08, 0.08, 0.3)), bone, Vector3(0, 0.8, -0.52), Vector3(30, 0, 0))
+	MK.add(b, MK.box(Vector3(0.22, 0.18, 0.22)), bone, Vector3(0, 0.88, -0.7))
+	MK.add(b, MK.box(Vector3(0.12, 0.09, 0.24)), bone, Vector3(0, 0.84, -0.88))
+	MK.add(b, MK.box(Vector3(0.1, 0.05, 0.22)), bone, Vector3(0, 0.76, -0.85), Vector3(-12, 0, 0))
+	MK.add(b, MK.box(Vector3(0.11, 0.03, 0.03)), dark, Vector3(0, 0.81, -0.98))
+	for x in [-0.08, 0.08]:
+		MK.add(b, MK.cone(0.05, 0.14, 4), bone, Vector3(x, 1.02, -0.66), Vector3(-15, 0, x * 120))
+	# Sırtta kül yelesi ve kuyruk
+	for i in 4:
+		MK.add(b, MK.cone(0.06, 0.16, 4), ash, Vector3(0, 0.8, -0.35 + i * 0.16), Vector3(-30, 0, 0))
+	for i in 3:
+		MK.add(b, MK.box(Vector3(0.04, 0.04, 0.16)), bone, Vector3(0, 0.66 - i * 0.07, 0.62 + i * 0.13), Vector3(25 + i * 10, 0, 0))
+
+
+static func _priest(b: Node3D, bone: StandardMaterial3D) -> void:
+	# Solgun Rahip: yırtık koyu cüppe, kemik yaka, kapüşonlu kafatası, ucunda solgun fener olan asa
+	var robe := MK.mat(Color("2f2a36"))
+	var trim := MK.mat(Color("6c6878"))
+	MK.add(b, MK.cone(0.42, 1.05, 7), robe, Vector3(0, 0.52, 0))
+	for i in 5:
+		var a := TAU * i / 5.0 + 0.3
+		MK.add(b, MK.box(Vector3(0.14, 0.2, 0.04)), robe, Vector3(cos(a) * 0.38, 0.08, sin(a) * 0.38), Vector3(0, -rad_to_deg(a), 8))
+	MK.add(b, MK.box(Vector3(0.4, 0.38, 0.26)), robe, Vector3(0, 1.08, 0))
+	# Kemik yaka ve göğüste açık kaburgalar
+	MK.add(b, MK.cyl(0.24, 0.26, 0.06, 7), bone, Vector3(0, 1.27, 0))
+	for i in 2:
+		MK.add(b, MK.box(Vector3(0.22 - i * 0.04, 0.04, 0.02)), bone, Vector3(0, 1.12 - i * 0.08, -0.14))
+	MK.add(b, MK.box(Vector3(0.36, 0.04, 0.27)), trim, Vector3(0, 0.88, 0))
+	# Kollar: sağ asayı tutar, sol öne uzanmış (büyü)
+	MK.add(b, MK.box(Vector3(0.1, 0.42, 0.1)), robe, Vector3(0.28, 1.02, -0.1), Vector3(20, 0, 10))
+	MK.add(b, MK.box(Vector3(0.1, 0.4, 0.1)), robe, Vector3(-0.28, 1.06, -0.2), Vector3(55, 0, -10))
+	MK.add(b, MK.box(Vector3(0.06, 0.16, 0.06)), bone, Vector3(-0.3, 1.16, -0.42), Vector3(80, 0, 0))
+	# Kafatası ve sivri kapüşon
+	MK.add(b, MK.sphere(0.15, 7), bone, Vector3(0, 1.48, 0))
+	MK.add(b, MK.box(Vector3(0.18, 0.05, 0.04)), MK.mat(DARK), Vector3(0, 1.4, -0.14))
+	MK.add(b, MK.cone(0.24, 0.5, 6), robe, Vector3(0, 1.64, 0.05), Vector3(-10, 0, 0))
+	# Asa: kemik sap, tepede kafes
+	MK.add(b, MK.box(Vector3(0.05, 1.9, 0.05)), MK.mat(Color("9a927e")), Vector3(0.38, 0.95, -0.22))
+	for k in 4:
+		var a := TAU * k / 4.0
+		MK.add(b, MK.box(Vector3(0.02, 0.24, 0.02)), dark_cage(), Vector3(0.38 + cos(a) * 0.12, 1.88, -0.22 + sin(a) * 0.12))
+
+
+static func dark_cage() -> StandardMaterial3D:
+	return MK.mat(DARK)

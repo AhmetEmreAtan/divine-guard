@@ -37,7 +37,9 @@ Köyden çık, Kül Ovası'nda dalgalarla savaş. Düşmanlar deneyim ve **Kül 
 Saldırı ve nitelik sayıları `scripts/attack_data.gd`, yetenek seviye tabloları `scripts/skill_data.gd` dosyasında (tasarım belgesindeki taslak değerler). Denge için yalnızca oradaki sayıları değiştirmek yeterli.
 
 ## Düşmanlar (Kül Ovası)
-İskelet savaşçı, iskelet okçu (mesafe korur, ok atar; 2. dalgadan), kül faresi sürüsü (3. dalgadan), kül devi (4. dalgadan), komutan Mezar Bekçisi (her 5. dalga). Saldırmadan önce turuncu parlarlar.
+Solgunluk yalnızca ölüleri kaldırır. İskelet savaşçı, iskelet okçu (mesafe korur, ok atar; 2. dalgadan), **Kül Tazısı** sürüsü (2. dalgadan çift dalgalarda; etrafında döner, kırmızı çizgiyle uyarıp sıçrar), **leş faresi** sürüsü (3. dalgadan), **Solgun Rahip** (3. dalgadan; uzakta durur, iskelet kemik yığınlarını diriltir, dostlarına kemik kalkanı verir, ışık küresi atar; vurunca büyüsü bozulur), kül devi (4. dalgadan), komutan Mezar Bekçisi (her 5. dalga).
+
+**Uyarılar (Arkham tarzı):** her saldırıdan önce düşmanın başında şimşek çıkar. Beyaz = normal saldırı (vurarak bozabilir ya da atılabilirsin), kırmızı = bozulmaz saldırı (kül devi, boss, tazı sıçraması; atıl), sarı = menzilli (yerde gideceği çizgi de görünür). Düşmanları oyundaki açıyla görmek için `enemy_preview.tscn` sahnesini aç.
 
 ## Dosyalar
 - `menu.tscn`, `scripts/menu.gd`: giriş ve sınıf seçme ekranı (açılış sahnesi)
