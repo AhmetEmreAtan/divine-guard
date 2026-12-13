@@ -2,9 +2,12 @@
 
 Küçük, oynanabilir bir prototip: hareket eden karakter, yukarıdan takip eden kamera, kılıç saldırısı, atılma ve dalga dalga gelen düşmanlar. Tüm görseller koddan üretilen basit şekillerdir (dış varlık yok).
 
+**Tarayıcıda oyna:** https://ahmetemreatan.github.io/divine-guard/
+
 ## Çalıştırma
 - **Godot editörü:** Godot 4.3 veya üstünü aç, "Import" ile bu klasördeki `project.godot` dosyasını seç, F5'e bas.
-- **Tarayıcı:** `godot-prototip-web` klasöründe `python -m http.server 8000` çalıştır, `http://localhost:8000` adresini aç. (Dosyayı çift tıklayarak açmak çalışmaz, bir sunucu gerekir.)
+- **Tarayıcı:** yukarıdaki bağlantı. Web build `docs/` klasöründe ve GitHub Pages oradan yayınlıyor. Kodu değiştirdikten sonra Godot'da Proje > Dışa Aktar > Web ile `docs/index.html` yoluna yeniden dışa aktar ve commit et.
+- **Kurulumsuz düzenleme:** https://editor.godotengine.org adresindeki Godot web editörüne bu reponun zip'ini (Code > Download ZIP) içe aktarabilirsin.
 
 ## Menüler
 Oyun bir giriş ekranıyla açılır (Yeni Oyun / Çıkış). Ardından sınıf seçme ekranı gelir: dört ilahi yol kart olarak görünür. Şimdilik yalnızca Kutsal Savaşçı oynanabilir, diğer üçü "Yakında" olarak işaretli. Bir karta tıkla ve Başla'ya bas; çift tıklamak da oyunu başlatır.
