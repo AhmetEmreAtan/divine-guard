@@ -209,3 +209,50 @@ const SKILLS := {
 
 static func order_for(class_id: String) -> Array:
 	return CLASS_SKILLS.get(class_id, CLASS_SKILLS["kutsal_savasci"])
+
+
+## Oyuncuya yeteneğin ne yaptığını ve nasıl kullanılacağını anlatan açıklamalar
+## (karakter ağacındaki Yetenekler sekmesi ve yetenek çubuğu üzerine gelince açılan kart).
+const GUIDE := {
+	# Kutsal Savaşçı
+	"divine_speed": "Birkaç saniyeliğine çok daha hızlı koşarsın. Kaçmak, kuşatmadan çıkmak ya da uzaktaki düşmana hızla yetişmek için kullan.",
+	"divine_heal": "Anında biraz can yenilersin. İksirden bağımsızdır; canın azalınca bekleme süresi dolduysa hemen bas.",
+	"light_burst": "Etrafındaki herkese ışık patlamasıyla hasar verirsin. Düşmanlar seni sardığında en etkili yetenek.",
+	"guardian_aura": "Bir süre aldığın hasar azalır ve yakındaki düşmanlar sana çekilir. Kalabalığı toplayıp sonra Light Burst ile vurmak için ideal.",
+	# Işık Büyücüsü
+	"holy_blink": "Farenin gösterdiği yöne kısa mesafe ışınlanırsın; ışınlanırken bir an hasar almazsın. Yakına gelen düşmandan kurtulmak için kullan.",
+	"light_shield": "Belli miktarda hasarı emen bir kalkan oluşur. Kalkan bitene ya da süre dolana kadar önce o hasar alır.",
+	"holy_fireball": "Farenin yönüne bir ateş topu atarsın; çarptığı yerde patlar ve çevresindekilere de hasar verir. Bekleme süresi kısa, sık kullan.",
+	"sky_rain": "Farenin gösterdiği noktaya birkaç saniye boyunca ışık okları yağar. Düşmanları alana çek ya da toplu durdukları yere at.",
+	# Işık Okçusu
+	"wind_step": "Baktığın yönün tersine geriye sıçrarsın; yüksek seviyede ardından kısa süre hızlanırsın. Düşmanla aranı açıp ok atmaya devam et.",
+	"holy_arrow": "Önündeki düşmanları delip geçen güçlü bir ok atarsın. Düşmanları bir sıraya dizip hepsini birden vur.",
+	"arrow_rain": "Farenin gösterdiği noktaya birkaç saniye boyunca ok yağar. Kalabalık gruplar ve yavaş düşmanlar için.",
+	"hawk_eye": "Bir süre kritik vuruş şansın çok artar. Güçlü bir düşmana ya da komutana saldırmadan hemen önce kullan.",
+	# İlahi Yargıç
+	"light_step": "Farenin yakınındaki düşmanın arkasına ışınlanırsın ve sonraki ilk vuruşun ek hasar verir. Yargıç arkadan vurunca zaten fazla hasar verir.",
+	"judgment_mark": "Farenin yakınındaki düşmanı işaretlersin; işaret sürerken ona yapılan tüm hasar artar. Önce işaretle, sonra saldır.",
+	"blade_storm": "Birkaç saniye dönerek etrafındaki herkese sürekli hasar verirsin; fırtına seninle birlikte hareket eder.",
+	"final_verdict": "Farenin yakınındaki düşmanın canı eşiğin altındaysa tek vuruşta öldürürsün; değilse yine büyük hasar verir. Komutanlarda infaz çalışmaz.",
+}
+
+## Temel saldırıların açıklamaları (sınıfa göre).
+const BASIC_GUIDE := {
+	"kutsal_savasci": {
+		"combo": "Sol tıkla art arda üç vuruş: yatay kesik, ters kesik ve öne atılarak tepeden vuruş. Üçüncü vuruş en güçlüsüdür.",
+		"heavy": "Sağ tık: kısa bir hazırlıktan sonra geniş açılı güçlü bir vuruş, düşmanları geri iter.",
+	},
+	"isik_buyucusu": {
+		"combo": "Sol tıkla farenin yönüne ışık kıvılcımları atarsın; üçüncü atış patlayan bir küredir.",
+		"heavy": "Sağ tık: yüklü, büyük bir küre atarsın; çarptığı yerde geniş alanda patlar.",
+	},
+	"isik_okcusu": {
+		"combo": "Sol tıkla farenin yönüne ok atarsın; üçüncü atışta yelpaze gibi üç ok çıkar.",
+		"heavy": "Sağ tık: yayı gerip birkaç düşmanı delip geçen güçlü bir ok atarsın; atarken biraz geri çekilirsin.",
+	},
+	"ilahi_yargic": {
+		"combo": "Sol tıkla hızlı iki hançer vuruşu ve bir çapraz kesik. Düşmana arkadan vurursan fazla hasar verirsin.",
+		"heavy": "Sağ tık: öne doğru uzun atılıp hançeri saplarsın; arkadan vurursan çok daha güçlüdür.",
+	},
+}
+const DASH_GUIDE := "Hareket ettiğin yöne hızla atılırsın; atılma sırasında hasar almazsın. Saldırılardan kaçmak için en önemli hareket."
