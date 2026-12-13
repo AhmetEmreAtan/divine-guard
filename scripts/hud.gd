@@ -3,6 +3,7 @@ extends CanvasLayer
 ## Her şey koddan çizilir (doku dosyası yok). Dış arayüz: set_health, set_wave, set_score, show_game_over.
 
 const SkillData := preload("res://scripts/skill_data.gd")
+const AttackData := preload("res://scripts/attack_data.gd")
 const ClassData := preload("res://scripts/class_data.gd")
 const GameState := preload("res://scripts/game_state.gd")
 const OrnateFrame := preload("res://scripts/ui/ornate_frame.gd")
@@ -28,9 +29,34 @@ var _slots := []  # her biri: {def, icon, shade, cd_label, sub_label, frame}
 var _center: Label
 var _help: Label
 var _accent := GOLD
+var _xp := 0
+var _xp_need := 40
+var _level := 1
+var _xp_draw: Control
+var _panel: Control
+var _panel_rows := []
+var _panel_points: Label
+var _toast_tw: Tween
+var _potion_slot: Dictionary = {}
+var _mount_slot: Dictionary = {}
+var _res_label: Label
+var _prompt: Label
+var _toast_label: Label
+var _toast_t := 0.0
+var _boss: Node
+var _boss_box: Control
+var _boss_draw: Control
+var _dialog: Control
+var _dialog_name: Label
+var _dialog_text: Label
+var _dialog_t := 0.0
+
+const COMBO_ICON := {"kutsal_savasci": "combo", "isik_buyucusu": "orb", "isik_okcusu": "arrow", "ilahi_yargic": "daggers"}
+const HEAVY_ICON := {"kutsal_savasci": "heavy", "isik_buyucusu": "fireball", "isik_okcusu": "arrow", "ilahi_yargic": "step"}
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS  # yetenek paneli oyun duraklatılmışken de çalışsın
 	var cls: Dictionary = ClassData.CLASSES.get(GameState.selected_class, {})
 	_accent = cls.get("color", GOLD)
 
@@ -43,7 +69,7 @@ func _ready() -> void:
 	_build_action_bar(root)
 	_build_item_bar(root)
 
-	_help = _label("WASD hareket · Fare nişan · Sol tık kombo · Sağ tık sert vuruş · Boşluk atılma · Shift C X Z yetenekler · L yetenek seviyesi (test) · Esc menü", 13, TEXT)
+	_help = _label("WASD hareket · Fare nişan · Sol tık kombo · Sağ tık ağır saldırı · Boşluk atılma · Shift C X Z yetenekler · 1 iksir · E Ocak · V binek · T yetenek paneli · L +1 seviye (test) · Esc menü", 13, TEXT)
 	_help.position = Vector2(16, 10)
 	_help.modulate.a = 0.8
 	root.add_child(_help)
@@ -58,6 +84,65 @@ func _ready() -> void:
 	_center.add_theme_constant_override("outline_size", 8)
 	_center.visible = false
 	root.add_child(_center)
+
+	_build_skill_panel(root)
+
+	# Ocak yakınında etkileşim yazısı (eylem çubuğunun üstünde)
+	_prompt = _label("", 17, GOLD)
+	_prompt.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_prompt.position = Vector2(-400, -205)
+	_prompt.size = Vector2(800, 60)
+	_prompt.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	_prompt.add_theme_constant_override("outline_size", 6)
+	root.add_child(_prompt)
+
+	_toast_label = _label("", 20, TEXT)
+	_toast_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_toast_label.position = Vector2(-400, 112)
+	_toast_label.size = Vector2(800, 30)
+	_toast_label.add_theme_constant_override("outline_size", 6)
+	_toast_label.modulate.a = 0.0
+	root.add_child(_toast_label)
+
+	# Konuşma kutusu
+	_dialog = Control.new()
+	_dialog.set_script(OrnateFrame)
+	_dialog.gem_color = _accent
+	_dialog.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_dialog.position = Vector2(-330, -330)
+	_dialog.size = Vector2(660, 110)
+	_dialog.visible = false
+	root.add_child(_dialog)
+	_dialog_name = _label("", 18, GOLD)
+	_dialog_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_dialog_name.position = Vector2(26, 14)
+	_dialog_name.size = Vector2(600, 24)
+	_dialog.add_child(_dialog_name)
+	_dialog_text = _label("", 16, TEXT)
+	_dialog_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_dialog_text.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	_dialog_text.autowrap_mode = TextServer.AUTOWRAP_WORD
+	_dialog_text.position = Vector2(26, 42)
+	_dialog_text.size = Vector2(608, 60)
+	_dialog.add_child(_dialog_text)
+
+	# Komutan can barı (ekranın üstü)
+	_boss_box = Control.new()
+	_boss_box.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_boss_box.position = Vector2(-260, 40)
+	_boss_box.size = Vector2(520, 50)
+	_boss_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_boss_box.visible = false
+	root.add_child(_boss_box)
+	var bn := _label("Mezar Bekçisi · Kül Ovası'nın komutanı", 17, Color(1.0, 0.75, 0.6))
+	bn.size = Vector2(520, 22)
+	_boss_box.add_child(bn)
+	_boss_draw = Control.new()
+	_boss_draw.position = Vector2(0, 26)
+	_boss_draw.size = Vector2(520, 16)
+	_boss_draw.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_boss_draw.draw.connect(_draw_boss)
+	_boss_box.add_child(_boss_draw)
 
 
 # ---------------------------------------------------------------- Portre ve can
@@ -85,9 +170,17 @@ func _build_portrait(root: Control) -> void:
 	_hp_draw.draw.connect(_draw_hp)
 	box.add_child(_hp_draw)
 
+	# Deneyim çubuğu (can çubuğunun altında)
+	_xp_draw = Control.new()
+	_xp_draw.position = Vector2(150, 95)
+	_xp_draw.size = Vector2(290, 7)
+	_xp_draw.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_xp_draw.draw.connect(_draw_xp)
+	box.add_child(_xp_draw)
+
 	_stats_label = _label("", 15, TEXT)
-	_stats_label.position = Vector2(150, 96)
-	_stats_label.size = Vector2(290, 30)
+	_stats_label.position = Vector2(150, 103)
+	_stats_label.size = Vector2(290, 26)
 	_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	box.add_child(_stats_label)
 
@@ -97,10 +190,10 @@ func _build_portrait(root: Control) -> void:
 	_buff_row.add_theme_constant_override("separation", 6)
 	_buff_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(_buff_row)
-	for b in [["speed", "divine_speed"], ["aura", "guardian_aura"]]:
+	for b in ["speed", "aura", "shield", "eye", "step"]:
 		var ic := Control.new()
 		ic.set_script(SkillIcon)
-		ic.kind = b[0]
+		ic.kind = b
 		ic.accent = _accent
 		ic.custom_minimum_size = Vector2(30, 30)
 		ic.visible = false
@@ -109,7 +202,7 @@ func _build_portrait(root: Control) -> void:
 		t.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 		ic.add_child(t)
 		_buff_row.add_child(ic)
-		_buffs[b[1]] = {"icon": ic, "label": t}
+		_buffs[b] = {"icon": ic, "label": t}
 
 	# Yuvarlak portre: canlı 3D model, bronz halka ve dört taş
 	var ring := Control.new()
@@ -181,14 +274,16 @@ func _draw_hp() -> void:
 # ---------------------------------------------------------------- Eylem çubuğu
 
 func _slot_defs() -> Array:
+	var cid: String = GameState.selected_class
+	var atk: Dictionary = AttackData.ATTACKS.get(cid, AttackData.ATTACKS["kutsal_savasci"])
 	var defs := [
-		{"kind": "combo", "key": "Sol tık", "name": "Kombo", "id": "combo"},
-		{"kind": "heavy", "key": "Sağ tık", "name": "Sert vuruş", "id": "heavy"},
+		{"kind": COMBO_ICON.get(cid, "combo"), "key": "Sol tık", "name": "Kombo", "id": "combo"},
+		{"kind": HEAVY_ICON.get(cid, "heavy"), "key": "Sağ tık", "name": atk["heavy"]["name"], "id": "heavy"},
 	]
-	var kinds := {"divine_speed": "speed", "divine_heal": "heal", "light_burst": "burst", "guardian_aura": "aura"}
-	for id in SkillData.ORDER:
-		var d: Dictionary = SkillData.SKILLS[id]
-		defs.append({"kind": kinds[id], "key": d["key"], "name": d["name"], "id": id})
+	var order := SkillData.order_for(cid)
+	for i in order.size():
+		var d: Dictionary = SkillData.SKILLS[order[i]]
+		defs.append({"kind": d["icon"], "key": SkillData.KEYS[i], "name": d["name"], "id": order[i], "unlock": SkillData.UNLOCK[i]})
 	defs.append({"kind": "dash", "key": "Boşluk", "name": "Atılma", "id": "dash"})
 	return defs
 
@@ -249,6 +344,7 @@ func _make_slot(parent: Control, def: Dictionary, pos: Vector2, locked := false,
 	name.position = Vector2(-6, SLOT + 3)
 	name.size = Vector2(SLOT + 12, 14)
 	name.clip_text = true
+	name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	holder.add_child(name)
 	var sub := _label("", 11, GOLD)
 	sub.position = Vector2(SLOT - 30, SLOT - 16)
@@ -269,11 +365,21 @@ func _build_item_bar(root: Control) -> void:
 	var items := [
 		[{"kind": "potion", "key": "1", "name": "Can iksiri"}, Color("d8343f")],
 		[{"kind": "potion", "key": "2", "name": "Işık iksiri"}, Color("e0a030")],
-		[{"kind": "mount", "key": "", "name": "Binek"}, Color("c9a27e")],
+		[{"kind": "mount", "key": "V", "name": "Kül Kısrak"}, Color("c9a27e")],
 	]
 	for i in items.size():
-		var s := _make_slot(frame, items[i][0], Vector2(20 + i * (SLOT + 14), 28), true, items[i][1])
+		var s := _make_slot(frame, items[i][0], Vector2(20 + i * (SLOT + 14), 28), i != 0, items[i][1])
 		s["sub"].text = ""
+		if i == 0:
+			_potion_slot = s
+		elif i == 2:
+			_mount_slot = s
+	_res_label = _label("", 14, TEXT)
+	_res_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_res_label.position = Vector2(-246, -156)
+	_res_label.size = Vector2(232, 22)
+	_res_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	root.add_child(_res_label)
 
 
 # ---------------------------------------------------------------- Güncelleme
@@ -285,10 +391,27 @@ func _process(delta: float) -> void:
 		return
 	for s in _slots:
 		_update_slot(s)
-	for id in _buffs:
-		var t: float = player.speed_timer if id == "divine_speed" else player.aura_timer
-		_buffs[id]["icon"].visible = t > 0.0
-		_buffs[id]["label"].text = "%d" % ceil(t)
+	var active := {}
+	for b in player.active_buffs():
+		active[b["icon"]] = b["time"]
+	for k in _buffs:
+		var t: float = active.get(k, 0.0)
+		_buffs[k]["icon"].visible = t > 0.0
+		_buffs[k]["label"].text = "%d" % ceil(t)
+	if _dialog_t > 0.0:
+		_dialog_t -= delta
+		if _dialog_t <= 0.0:
+			_dialog.visible = false
+	if _toast_t > 0.0:
+		_toast_t -= delta
+		_toast_label.modulate.a = clampf(_toast_t * 2.0, 0.0, 1.0)
+	if _boss_box.visible:
+		if _boss == null or not is_instance_valid(_boss):
+			_boss_box.visible = false
+		else:
+			_boss_draw.queue_redraw()
+	if Input.is_action_just_pressed("skill_panel") and not get_tree().paused:
+		_open_panel()
 
 
 func _update_slot(s: Dictionary) -> void:
@@ -305,17 +428,28 @@ func _update_slot(s: Dictionary) -> void:
 			active = attacking
 		"heavy":
 			cd = player._heavy_cd
-			total = player.HEAVY_COOLDOWN
+			total = player.heavy_cooldown
 			active = not player._attack.is_empty() and player._attack["kind"] == "heavy"
 		"dash":
 			cd = player._dash_cd
 			total = player.DASH_COOLDOWN
 			active = player._dash_timer > 0.0
 		_:
+			var lv: int = player.skill_levels[id]
+			var locked := lv <= 0
+			if s["icon"].locked != locked:
+				s["icon"].locked = locked
+				s["icon"].queue_redraw()
+			if locked:
+				s["cd"].text = ""
+				s["shade"].size.y = 0
+				s["sub"].text = "Sv%d" % s["def"]["unlock"]
+				return
 			cd = player.skill_cooldowns[id]
 			total = player.skill_stats(id)["cooldown"]
-			sub = "Sv%d" % player.skill_levels[id]
-			active = (id == "divine_speed" and player.speed_timer > 0.0) or (id == "guardian_aura" and player.aura_timer > 0.0)
+			sub = "Sv%d" % lv
+			active = (id == "divine_speed" and player.speed_timer > 0.0) or (id == "guardian_aura" and player.aura_timer > 0.0) \
+				or (id == "light_shield" and player.shield_timer > 0.0) or (id == "hawk_eye" and player.crit_timer > 0.0)
 	var f := clampf(cd / max(total, 0.01), 0.0, 1.0)
 	s["shade"].size.y = SLOT * f
 	s["shade"].position.y = SLOT * (1.0 - f)
@@ -347,10 +481,10 @@ func set_health(current: float, maximum: float) -> void:
 	_hp_max = maximum
 
 
-func set_wave(w: int) -> void:
+func set_wave(w: int, boss := false) -> void:
 	_wave = w
 	_update_stats()
-	_center.text = "Dalga %d" % w
+	_center.text = ("Dalga %d\nKomutan geliyor!" % w) if boss else ("Dalga %d" % w)
 	_center.visible = true
 	_center.modulate.a = 1.0
 	var tw := create_tween()
@@ -367,10 +501,259 @@ func set_score(s: int) -> void:
 func _update_stats() -> void:
 	var cls: Dictionary = ClassData.CLASSES.get(GameState.selected_class, {})
 	var wave_txt := "Dalga %d" % _wave if _wave > 0 else "Köy"
-	_stats_label.text = "%s   ·   %s   ·   Skor %d" % [cls.get("name", "Alden"), wave_txt, _score]
+	_stats_label.text = "Sv %d %s  ·  %s  ·  Skor %d" % [_level, cls.get("name", "Alden"), wave_txt, _score]
 
 
-func show_game_over(score: int, wave: int) -> void:
-	_center.text = "Yenildin!\nSkor: %d   Dalga: %d\n\nR: yeniden başla   Esc: ana menü" % [score, wave]
+func show_death() -> void:
+	if _toast_tw:
+		_toast_tw.kill()
+	_center.text = "Yenildin...\nOcak'ın ışığı seni geri çağırıyor."
 	_center.modulate.a = 1.0
 	_center.visible = true
+
+
+func hide_center() -> void:
+	_center.visible = false
+
+
+func flash(text: String, hold := 2.0) -> void:
+	_flash_center(text, hold)
+
+
+func toast(text: String) -> void:
+	_toast_label.text = text
+	_toast_t = 2.5
+
+
+func show_dialog(who: String, text: String) -> void:
+	if text == "":
+		return
+	_dialog_name.text = who
+	_dialog_text.text = text
+	_dialog.visible = true
+	_dialog_t = 7.0
+
+
+func hide_dialog() -> void:
+	_dialog.visible = false
+
+
+func set_prompt(text: String) -> void:
+	if _prompt.text != text:
+		_prompt.text = text
+
+
+func set_inventory(p: Node) -> void:
+	_res_label.text = "Kül özü %d   ·   Kristal parçası %d" % [p.ash, p.shards]
+	if not _potion_slot.is_empty():
+		_potion_slot["sub"].text = "%d/%d" % [p.potions, p.potion_max]
+		_potion_slot["icon"].modulate.a = 1.0 if p.potions > 0 else 0.4
+	if not _mount_slot.is_empty() and _mount_slot["icon"].locked == p.has_mount:
+		_mount_slot["icon"].locked = not p.has_mount
+		_mount_slot["icon"].queue_redraw()
+
+
+func set_boss(b: Node) -> void:
+	_boss = b
+	_boss_box.visible = b != null
+
+
+func _draw_boss() -> void:
+	if _boss == null or not is_instance_valid(_boss):
+		return
+	var s := _boss_draw.size
+	var r := Rect2(Vector2.ZERO, s)
+	_boss_draw.draw_rect(r.grow(2), OrnateFrame.BRONZE_DARK)
+	_boss_draw.draw_rect(r, Color(0.12, 0.04, 0.04))
+	var f: float = _boss.hp_ratio()
+	_boss_draw.draw_rect(Rect2(0, 0, s.x * f, s.y), Color("9c2a1e"))
+	_boss_draw.draw_rect(Rect2(0, 0, s.x * f, s.y * 0.4), Color("d8503a"))
+	for t in [0.5, 0.25]:
+		_boss_draw.draw_line(Vector2(s.x * t, 0), Vector2(s.x * t, s.y), Color(1, 1, 1, 0.5), 2)
+	_boss_draw.draw_rect(r, OrnateFrame.BRONZE_LIGHT, false, 1.5)
+
+
+func set_xp(x: int, need: int, lvl: int) -> void:
+	_xp = x
+	_xp_need = max(need, 1)
+	_level = lvl
+	_update_stats()
+	_xp_draw.queue_redraw()
+	if _panel and _panel.visible:
+		_refresh_panel()
+
+
+func _draw_xp() -> void:
+	var s := _xp_draw.size
+	var r := Rect2(Vector2.ZERO, s)
+	_xp_draw.draw_rect(r.grow(1.5), OrnateFrame.BRONZE_DARK)
+	_xp_draw.draw_rect(r, Color(0.08, 0.07, 0.12))
+	var f := clampf(float(_xp) / _xp_need, 0.0, 1.0)
+	_xp_draw.draw_rect(Rect2(0, 0, s.x * f, s.y), Color(0.55, 0.75, 1.0))
+	_xp_draw.draw_rect(Rect2(0, 0, s.x * f, 2), Color(1, 1, 1, 0.35))
+
+
+func show_level_up(lvl: int, unlocked: String) -> void:
+	var t := "Seviye %d!" % lvl
+	if unlocked != "":
+		t += "\nYeni yetenek: %s" % unlocked
+	if player and player.skill_points > 0:
+		t += "\n[T] Yetenek puanı: %d" % player.skill_points
+	_flash_center(t, 2.2)
+
+
+func _flash_center(text: String, hold: float) -> void:
+	_center.text = text
+	_center.visible = true
+	_center.modulate.a = 1.0
+	if _toast_tw:
+		_toast_tw.kill()
+	_toast_tw = create_tween()
+	_toast_tw.tween_interval(hold)
+	_toast_tw.tween_property(_center, "modulate:a", 0.0, 0.5)
+	_toast_tw.tween_callback(func(): _center.visible = false)
+
+
+# ---------------------------------------------------------------- Yetenek paneli (T)
+
+func _build_skill_panel(root: Control) -> void:
+	_panel = Control.new()
+	_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_panel.visible = false
+	_panel.process_mode = Node.PROCESS_MODE_ALWAYS
+	root.add_child(_panel)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.55)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_panel.add_child(dim)
+
+	var frame := Control.new()
+	frame.set_script(OrnateFrame)
+	frame.gem_color = _accent
+	frame.set_anchors_preset(Control.PRESET_CENTER)
+	frame.size = Vector2(620, 420)
+	frame.position = -frame.size / 2
+	_panel.add_child(frame)
+
+	var cls: Dictionary = ClassData.CLASSES.get(GameState.selected_class, {})
+	var title := _label("%s · Yetenekler" % cls.get("name", ""), 24, GOLD)
+	title.position = Vector2(0, 20)
+	title.size = Vector2(620, 30)
+	frame.add_child(title)
+	_panel_points = _label("", 16, TEXT)
+	_panel_points.position = Vector2(0, 52)
+	_panel_points.size = Vector2(620, 22)
+	frame.add_child(_panel_points)
+
+	var order := SkillData.order_for(GameState.selected_class)
+	for i in order.size():
+		var id: String = order[i]
+		var d: Dictionary = SkillData.SKILLS[id]
+		var y := 86 + i * 72
+		var ic := Control.new()
+		ic.set_script(SkillIcon)
+		ic.kind = d["icon"]
+		ic.accent = _accent
+		ic.position = Vector2(30, y)
+		ic.size = Vector2(56, 56)
+		frame.add_child(ic)
+		var name := _label("[%s] %s" % [SkillData.KEYS[i], d["name"]], 17, GOLD)
+		name.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		name.position = Vector2(100, y)
+		name.size = Vector2(360, 22)
+		frame.add_child(name)
+		var info := _label("", 13, TEXT)
+		info.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		info.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+		info.position = Vector2(100, y + 24)
+		info.size = Vector2(380, 34)
+		info.autowrap_mode = TextServer.AUTOWRAP_WORD
+		frame.add_child(info)
+		var btn := Button.new()
+		btn.text = "+ (%d)" % (i + 1)
+		btn.position = Vector2(500, y + 10)
+		btn.size = Vector2(90, 36)
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.pressed.connect(_spend.bind(id))
+		frame.add_child(btn)
+		_panel_rows.append({"id": id, "info": info, "btn": btn, "icon": ic, "unlock": SkillData.UNLOCK[i]})
+
+	var hint := _label("Tıkla veya 1-4 ile puan harca · T / Esc kapat", 13, Color(TEXT, 0.7))
+	hint.position = Vector2(0, 380)
+	hint.size = Vector2(620, 20)
+	frame.add_child(hint)
+
+
+func _spend(id: String) -> void:
+	if player and player.spend_point(id):
+		_refresh_panel()
+
+
+func _open_panel() -> void:
+	_refresh_panel()
+	_panel.visible = true
+	get_tree().paused = true
+
+
+func _close_panel() -> void:
+	_panel.visible = false
+	# Kapatan tuş (Esc) aynı karede oyunu menüye atmasın: duraklatmayı biraz sonra kaldır
+	get_tree().create_timer(0.05, true).timeout.connect(func(): get_tree().paused = false)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not _panel or not _panel.visible:
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		var k: int = event.physical_keycode
+		if k == KEY_T or k == KEY_ESCAPE:
+			_close_panel()
+			get_viewport().set_input_as_handled()
+		elif k >= KEY_1 and k <= KEY_4 and k - KEY_1 < _panel_rows.size():
+			_spend(_panel_rows[k - KEY_1]["id"])
+			get_viewport().set_input_as_handled()
+
+
+static func _fmt_stats(st: Dictionary) -> String:
+	var names := {"bonus": "hız", "duration": "süre", "heal": "can", "damage": "hasar", "radius": "alan", "reduction": "azaltma",
+		"distance": "mesafe", "absorb": "emilim", "dps": "hasar/sn", "speed": "hız", "pierce": "delme", "crit": "kritik",
+		"range": "menzil", "amp": "ek hasar", "threshold": "eşik"}
+	var parts := []
+	for k in st:
+		if k == "cooldown":
+			continue
+		var v = st[k]
+		var txt := ""
+		if k in ["bonus", "reduction", "crit", "amp", "threshold", "speed"]:
+			txt = "%%%d" % int(round(v * 100))
+		elif k in ["duration"]:
+			txt = "%s sn" % str(v)
+		elif k in ["radius", "distance", "range"]:
+			txt = "%s m" % str(v)
+		else:
+			txt = str(v)
+		parts.append("%s %s" % [names.get(k, k), txt])
+	parts.append("bekleme %s sn" % str(st["cooldown"]))
+	return ", ".join(parts)
+
+
+func _refresh_panel() -> void:
+	if player == null:
+		return
+	_panel_points.text = "Karakter seviyesi %d  ·  Yetenek puanı: %d" % [player.level, player.skill_points]
+	for r in _panel_rows:
+		var id: String = r["id"]
+		var lv: int = player.skill_levels[id]
+		var levels: Array = SkillData.SKILLS[id]["levels"]
+		var desc: String = SkillData.SKILLS[id]["desc"]
+		r["icon"].locked = lv <= 0
+		r["icon"].queue_redraw()
+		if lv <= 0:
+			r["info"].text = "%s\nKarakter seviyesi %d'de açılır." % [desc, r["unlock"]]
+			r["btn"].disabled = true
+		else:
+			var t := "Sv %d/%d: %s" % [lv, SkillData.MAX_LEVEL, _fmt_stats(levels[lv - 1])]
+			if lv < SkillData.MAX_LEVEL:
+				t += "\nSv %d: %s" % [lv + 1, _fmt_stats(levels[lv])]
+			r["info"].text = t
+			r["btn"].disabled = player.skill_points <= 0 or lv >= SkillData.MAX_LEVEL

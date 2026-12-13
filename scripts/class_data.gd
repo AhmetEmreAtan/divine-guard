@@ -23,7 +23,7 @@ const CLASSES := {
 		"role": "Uzaktan alan hasarı",
 		"weapon": "Asa",
 		"color": Color(0.55, 0.75, 1.0),
-		"playable": false,
+		"playable": true,
 		"skills": [
 			"[Shift] Kutsal Işınlanma",
 			"[C] Işık Kalkanı",
@@ -36,7 +36,7 @@ const CLASSES := {
 		"role": "Uzaktan tek hedef",
 		"weapon": "Yay",
 		"color": Color(0.55, 0.95, 0.6),
-		"playable": false,
+		"playable": true,
 		"skills": [
 			"[Shift] Rüzgâr Adımı",
 			"[C] Kutsal Ok",
@@ -49,7 +49,7 @@ const CLASSES := {
 		"role": "Suikastçı",
 		"weapon": "Çift hançer",
 		"color": Color(0.85, 0.6, 1.0),
-		"playable": false,
+		"playable": true,
 		"skills": [
 			"[Shift] Işık Adımı",
 			"[C] Yargı Mührü",
