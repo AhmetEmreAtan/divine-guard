@@ -8,10 +8,14 @@ signal died(points: int, pos: Vector3, brute: bool)
 signal summon(pos: Vector3, count: int)
 
 const FX := preload("res://scripts/fx.gd")
+const EnemyModel := preload("res://scripts/enemy_model.gd")
+const EnemyArrow := preload("res://scripts/enemy_arrow.gd")
 
 enum State { CHASE, WINDUP, RECOVER, STAGGER, DEAD, SLAM }
 
 var target: Node3D
+## skeleton (iskelet savaşçı), archer (iskelet okçu), rat (kül faresi), brute (kül devi), boss
+var kind := "skeleton"
 var is_brute := false
 var radius := 0.5
 
@@ -23,6 +27,8 @@ var attack_range := 1.5
 var windup_time := 0.45
 var points := 10
 var is_boss := false
+var _shot_cd := 1.5
+var _strafe := 1.0
 var boss_name := "Mezar Bekçisi"
 var _slam_cd := 4.0
 var _slam_disc: MeshInstance3D
@@ -51,6 +57,27 @@ func _ready() -> void:
 	collision_layer = 4
 	collision_mask = 1 | 2 | 4
 	if is_brute:
+		kind = "brute"
+	if is_boss:
+		kind = "boss"
+	_base_color = Color(0.86, 0.83, 0.74)  # kemik
+	if kind == "archer":
+		speed = randf_range(3.0, 3.6)
+		max_hp = 22.0
+		damage = 8.0
+		attack_range = 11.0
+		windup_time = 0.7
+		points = 12
+	elif kind == "rat":
+		radius = 0.32
+		speed = randf_range(5.2, 6.0)
+		max_hp = 12.0
+		damage = 3.0
+		attack_range = 1.0
+		windup_time = 0.3
+		points = 4
+		_base_color = Color(0.55, 0.5, 0.48)
+	elif is_brute:
 		radius = 0.85
 		speed = 2.4
 		max_hp = 80.0
@@ -58,7 +85,6 @@ func _ready() -> void:
 		attack_range = 2.1
 		windup_time = 0.7
 		points = 30
-		_base_color = Color(0.6, 0.25, 0.75)
 	elif is_boss:
 		radius = 1.3
 		speed = 2.7
@@ -67,8 +93,7 @@ func _ready() -> void:
 		attack_range = 2.9
 		windup_time = 0.75
 		points = 200
-		_base_color = Color(0.82, 0.8, 0.7)
-	else:
+	elif kind == "skeleton":
 		speed = randf_range(3.2, 4.2)
 	hp = max_hp
 
@@ -87,30 +112,12 @@ func _ready() -> void:
 	_mat.albedo_color = _base_color
 	_mat.emission_enabled = true
 	_mat.emission = Color.BLACK
-	var body := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = radius * 0.55
-	cm.bottom_radius = radius
-	cm.height = h
-	body.mesh = cm
-	body.position.y = h / 2.0
-	body.material_override = _mat
-	_visual.add_child(body)
-
-	# Gözler (yön göstergesi)
-	for side in [-1, 1]:
-		var eye := MeshInstance3D.new()
-		var sm := SphereMesh.new()
-		sm.radius = radius * 0.16
-		sm.height = radius * 0.32
-		eye.mesh = sm
-		eye.position = Vector3(side * radius * 0.25, h * 0.8, -radius * 0.55)
-		var em := StandardMaterial3D.new()
-		em.albedo_color = Color(1, 1, 0.6)
-		em.emission_enabled = true
-		em.emission = Color(1, 0.9, 0.3)
-		eye.material_override = em
-		_visual.add_child(eye)
+	var h_model := 1.6 * (radius / 0.5) if kind != "rat" else 0.9
+	if kind == "boss":
+		h_model = 3.4
+	elif kind == "brute":
+		h_model = 2.3
+	_visual.add_child(EnemyModel.build(kind, h_model, _mat))
 
 	# Can barı (kameraya dönük)
 	_hp_bar = MeshInstance3D.new()
@@ -122,33 +129,11 @@ func _ready() -> void:
 	bar_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	bar_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	_hp_bar.material_override = bar_mat
-	_hp_bar.position.y = h + 0.4
+	_hp_bar.position.y = maxf(h, h_model) + 0.3
 	_hp_bar.visible = false
 	add_child(_hp_bar)
 
 	if is_boss:
-		# Mezar Bekçisi: kemik rengi gövde, omuz dikenleri ve mezar taşı kalkan
-		var spike_mat := StandardMaterial3D.new()
-		spike_mat.albedo_color = Color(0.35, 0.3, 0.28)
-		for side in [-1, 1]:
-			var sp := MeshInstance3D.new()
-			var pm := CylinderMesh.new()
-			pm.top_radius = 0.0
-			pm.bottom_radius = 0.28
-			pm.height = 0.9
-			pm.radial_segments = 5
-			sp.mesh = pm
-			sp.position = Vector3(side * radius * 0.7, h * 0.85, 0)
-			sp.rotation_degrees = Vector3(0, 0, -side * 35)
-			sp.material_override = spike_mat
-			_visual.add_child(sp)
-		var stone := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(1.0, 1.5, 0.25)
-		stone.mesh = bm
-		stone.position = Vector3(-radius * 0.95, h * 0.4, -0.3)
-		stone.material_override = spike_mat
-		_visual.add_child(stone)
 		# Yere vurma uyarısı (kırmızı daire)
 		_slam_disc = MeshInstance3D.new()
 		var cm2 := CylinderMesh.new()
@@ -203,6 +188,18 @@ func _physics_process(delta: float) -> void:
 				_state = State.SLAM
 				_timer = SLAM_WINDUP
 				_slam_disc.visible = true
+			elif kind == "archer":
+				# Mesafeyi korur: çok yakınsa geri çekilir, uzaksa yaklaşır, arada yan yana kayıp ok atar
+				_shot_cd -= delta
+				if dist > 10.0:
+					move = dir * speed
+				elif dist < 5.5:
+					move = -dir * speed * 0.85
+				else:
+					move = dir.cross(Vector3.UP) * _strafe * speed * 0.4
+					if _shot_cd <= 0.0:
+						_state = State.WINDUP
+						_timer = windup_time
 			elif dist <= attack_range:
 				_state = State.WINDUP
 				_timer = windup_time
@@ -238,6 +235,19 @@ func _physics_process(delta: float) -> void:
 func _strike(dist: float, dir: Vector3) -> void:
 	_visual.scale = Vector3.ONE
 	_mat.emission = Color.BLACK
+	if kind == "archer":
+		var a := Node3D.new()
+		a.set_script(EnemyArrow)
+		a.dir = dir
+		a.damage = damage
+		a.target = target
+		a.position = global_position + dir * 0.6 + Vector3(0, 1.0, 0)
+		get_parent().add_child(a)
+		_shot_cd = randf_range(1.8, 2.6)
+		_strafe = -_strafe if randf() < 0.4 else _strafe
+		_state = State.RECOVER
+		_timer = 0.3
+		return
 	# Hamle: biraz ileri atıl
 	_knock = dir * (6.0 if not is_brute else 4.0)
 	if dist <= attack_range + 0.4 and target.has_method("take_damage"):
