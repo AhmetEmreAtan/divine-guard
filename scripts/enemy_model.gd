@@ -35,6 +35,16 @@ static func build(kind: String, h: float, bone: StandardMaterial3D) -> Node3D:
 		_:
 			_skeleton(body, bone, kind)
 	MK.bake(body)
+	# Bacak eklemleri ayrı ayrı birleştirilir (her biri tek model): yürürken salınabilsinler
+	var legs: Array = []
+	for c in body.get_children():
+		if c.has_meta("leg_phase"):
+			MK.bake(c)
+			legs.append(c)
+	root.set_meta("legs", legs)
+	root.set_meta("body", body)
+	root.set_meta("base_y", body.position.y)
+	root.set_meta("gait", "glide" if kind in ["priest", "archpriest"] else ("scurry" if kind == "rat" else "walk"))
 	# Gözler: parlayan köz (bake dışında kalsın diye ayrı)
 	var eyes := Node3D.new()
 	eyes.add_to_group("no_bake")
@@ -58,13 +68,46 @@ static func build(kind: String, h: float, bone: StandardMaterial3D) -> Node3D:
 	return root
 
 
+## Kalçadan dönen bacak eklemi. phase = adım evresindeki kayma (radyan).
+static func _leg(b: Node3D, hip: Vector3, phase: float) -> Node3D:
+	var leg := Node3D.new()
+	leg.position = hip
+	leg.add_to_group("no_bake")
+	leg.set_meta("leg_phase", phase)
+	b.add_child(leg)
+	return leg
+
+
+## Yürüme döngüsü (her kare enemy.gd çağırır). t = adım evresi, amount = 0 duruyor .. 1 tam hız.
+## İskeletler ve tazı bacak salar; fare koşturur (hızlı titrek zıplama), rahipler süzülür (sallanma).
+static func animate(model: Node3D, t: float, amount: float) -> void:
+	var body: Node3D = model.get_meta("body")
+	var base_y: float = model.get_meta("base_y")
+	var gait: String = model.get_meta("gait")
+	var s := sin(t)
+	for leg in model.get_meta("legs"):
+		(leg as Node3D).rotation.x = sin(t + float(leg.get_meta("leg_phase"))) * 0.55 * amount
+	match gait:
+		"walk":
+			body.position.y = base_y + absf(s) * 0.06 * body.scale.y * amount
+			body.rotation.z = s * 0.05 * amount
+		"scurry":
+			body.position.y = base_y + absf(sin(t * 2.0)) * 0.05 * amount
+			body.rotation.y = s * 0.12 * amount
+		"glide":
+			body.position.y = base_y + (sin(t * 0.5) * 0.5 + 0.5) * 0.06 * amount
+			body.rotation.z = sin(t * 0.5) * 0.06 * amount
+			body.rotation.x = -0.08 * amount
+
+
 static func _skeleton(b: Node3D, bone: StandardMaterial3D, kind: String) -> void:
 	var dark := MK.mat(DARK)
 	var big := kind == "brute" or kind == "boss"
-	# Bacaklar ve leğen
+	# Bacaklar (kalçadan dönen eklemler) ve leğen
 	for x in [-0.12, 0.12]:
-		MK.add(b, MK.box(Vector3(0.08, 0.62, 0.08)), bone, Vector3(x, 0.32, 0))
-		MK.add(b, MK.box(Vector3(0.12, 0.06, 0.18)), bone, Vector3(x, 0.03, -0.04))
+		var leg := _leg(b, Vector3(x, 0.64, 0), 0.0 if x < 0 else PI)
+		MK.add(leg, MK.box(Vector3(0.08, 0.62, 0.08)), bone, Vector3(0, -0.32, 0))
+		MK.add(leg, MK.box(Vector3(0.12, 0.06, 0.18)), bone, Vector3(0, -0.61, -0.04))
 	MK.add(b, MK.box(Vector3(0.34, 0.1, 0.16)), bone, Vector3(0, 0.66, 0))
 	# Omurga ve göğüs kafesi
 	MK.add(b, MK.box(Vector3(0.07, 0.3, 0.07)), bone, Vector3(0, 0.82, 0.02))
@@ -147,13 +190,16 @@ static func _hound(b: Node3D, bone: StandardMaterial3D) -> void:
 			MK.add(b, MK.box(Vector3(0.04, 0.3, 0.05)), bone, Vector3(x, 0.58, z), Vector3(0, 0, -signf(x) * 12))
 	MK.add(b, MK.box(Vector3(0.14, 0.04, 0.4)), bone, Vector3(0, 0.44, -0.14))
 	# Bacaklar (iki parçalı, arkalar kırık açılı)
+	# Dört bacak ayrı eklem: çapraz çiftler birlikte adım atar (tırıs)
 	for x in [-0.15, 0.15]:
-		MK.add(b, MK.box(Vector3(0.06, 0.34, 0.06)), bone, Vector3(x, 0.5, -0.3), Vector3(10, 0, 0))
-		MK.add(b, MK.box(Vector3(0.05, 0.34, 0.05)), bone, Vector3(x, 0.18, -0.34), Vector3(-6, 0, 0))
-		MK.add(b, MK.box(Vector3(0.06, 0.32, 0.06)), bone, Vector3(x, 0.52, 0.46), Vector3(-30, 0, 0))
-		MK.add(b, MK.box(Vector3(0.05, 0.32, 0.05)), bone, Vector3(x, 0.2, 0.5), Vector3(25, 0, 0))
-		for zz in [-0.38, 0.56]:
-			MK.add(b, MK.box(Vector3(0.08, 0.04, 0.12)), dark, Vector3(x, 0.02, zz))
+		var fl := _leg(b, Vector3(x, 0.68, -0.3), 0.0 if x < 0 else PI)
+		MK.add(fl, MK.box(Vector3(0.06, 0.34, 0.06)), bone, Vector3(0, -0.18, 0), Vector3(10, 0, 0))
+		MK.add(fl, MK.box(Vector3(0.05, 0.34, 0.05)), bone, Vector3(0, -0.5, -0.04), Vector3(-6, 0, 0))
+		MK.add(fl, MK.box(Vector3(0.08, 0.04, 0.12)), dark, Vector3(0, -0.66, -0.08))
+		var bl := _leg(b, Vector3(x, 0.68, 0.46), PI if x < 0 else 0.0)
+		MK.add(bl, MK.box(Vector3(0.06, 0.32, 0.06)), bone, Vector3(0, -0.16, 0), Vector3(-30, 0, 0))
+		MK.add(bl, MK.box(Vector3(0.05, 0.32, 0.05)), bone, Vector3(0, -0.48, 0.04), Vector3(25, 0, 0))
+		MK.add(bl, MK.box(Vector3(0.08, 0.04, 0.12)), dark, Vector3(0, -0.66, 0.1))
 	# Boyun ve kafatası
 	MK.add(b, MK.box(Vector3(0.08, 0.08, 0.3)), bone, Vector3(0, 0.8, -0.52), Vector3(30, 0, 0))
 	MK.add(b, MK.box(Vector3(0.22, 0.18, 0.22)), bone, Vector3(0, 0.88, -0.7))

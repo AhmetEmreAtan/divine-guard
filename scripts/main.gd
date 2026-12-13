@@ -14,6 +14,7 @@ const AttackData := preload("res://scripts/attack_data.gd")
 const LootScript := preload("res://scripts/loot.gd")
 const FX := preload("res://scripts/fx.gd")
 const SaveGame := preload("res://scripts/save_game.gd")
+const MinimapScript := preload("res://scripts/ui/minimap.gd")
 const Villagers := preload("res://scripts/world/villagers.gd")
 const DungeonManager := preload("res://scripts/dungeon/dungeon_manager.gd")
 ## Mira'nın silah bileme bedelleri (Kül özü), seviye 1..5 (T)
@@ -41,6 +42,7 @@ var _respawning := false
 var _was_safe := true
 var _autosave_t := AUTOSAVE_EVERY
 var villagers: Node3D
+var minimap: Control
 ## Zindanlar (scripts/dungeon/): girişler, iniş/çıkış, içerideyken dalgalar durur.
 var dungeons: Node
 var _talk_id := ""
@@ -86,6 +88,12 @@ func _ready() -> void:
 	hud.set_xp(player.xp, AttackData.xp_needed(player.level), player.level)
 	hud.set_inventory(player)
 
+	# Mini harita (sağ üst) ve M ile dünya haritası: dolaştıkça açılır, kayıtta saklanır
+	minimap = Control.new()
+	minimap.set_script(MinimapScript)
+	minimap.main = self
+	hud.add_child(minimap)
+
 	if GameState.continue_save:
 		GameState.continue_save = false
 		var d: Dictionary = SaveGame.load_data()
@@ -95,6 +103,7 @@ func _ready() -> void:
 			if hl != world.hearth_level:
 				world.set_hearth_level(hl)
 				villagers.set_hearth_level(hl)
+			minimap.load_string(d.get("map", ""))
 			hud.toast("Kayıt yüklendi")
 	player.leveled_up.connect(func(_l, _u): save_now())
 
@@ -125,6 +134,7 @@ func _setup_input() -> void:
 		"upgrade": [KEY_G],
 		"mount": [KEY_V],
 		"menu": [KEY_ESCAPE],
+		"map": [KEY_M],
 	}
 	for action in actions:
 		if not InputMap.has_action(action):
@@ -434,4 +444,5 @@ func save_now() -> void:
 	_autosave_t = AUTOSAVE_EVERY
 	var d: Dictionary = player.save_state()
 	d["hearth_level"] = world.hearth_level
+	d["map"] = minimap.save_string()
 	SaveGame.save_data(d)

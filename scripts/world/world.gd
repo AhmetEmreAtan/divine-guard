@@ -101,7 +101,7 @@ func _build_ui() -> void:
 	add_child(layer)
 	_ui_label = Label.new()
 	_ui_label.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_ui_label.position = Vector2(-360, 14)
+	_ui_label.position = Vector2(-360, 298)  # mini haritanın altında
 	_ui_label.size = Vector2(340, 60)
 	_ui_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_ui_label.add_theme_font_size_override("font_size", 17)

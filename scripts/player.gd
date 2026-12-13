@@ -78,6 +78,8 @@ var has_mount := false
 var mounted := false
 var _mount_node: Node3D
 var _mount_t := 0.0
+var _walk_t := 0.0
+var _walk_amt := 0.0
 
 var _dash_timer := 0.0
 var _vy := 0.0  # dikey hız (zıplama/düşme)
@@ -248,6 +250,7 @@ func _physics_process(delta: float) -> void:
 		var v := Vector2(velocity.x, velocity.z).length()
 		MountModel.animate(_mount_node, _mount_t, clampf(v / move_speed, 0.0, 1.0))
 		_model.position.y = 0.78 + abs(sin(_mount_t * 14.0)) * 0.05 * clampf(v / move_speed, 0.0, 1.0)
+	_update_walk(delta)
 
 	if Input.is_action_just_pressed("attack"):
 		_request_attack("light")
@@ -326,6 +329,20 @@ func _start_dash(dir: Vector3, spd: float, time: float) -> void:
 	_dash_speed = spd
 	_dash_timer = time
 	_invuln = max(_invuln, time + 0.05)
+
+
+## Yürüme animasyonu: hıza göre bacak/kol salınımı ve adım zıplaması. Binekte ve atılırken durur.
+func _update_walk(delta: float) -> void:
+	var spd := Vector2(velocity.x, velocity.z).length()
+	var target := 0.0
+	if not mounted and _dash_timer <= 0.0:
+		target = clampf(spd / maxf(_base_speed, 0.1), 0.0, 1.25)
+	_walk_amt = lerpf(_walk_amt, target, 1.0 - exp(-12.0 * delta))
+	_walk_t += delta * (3.0 + spd * 1.35)
+	var arms_free := _attack.is_empty() and (_anim == null or not _anim.is_running())
+	CharacterModel.animate_walk(_model, _walk_t, _walk_amt, arms_free)
+	if not mounted:
+		_model.position.y = absf(sin(_walk_t)) * 0.07 * _walk_amt
 
 
 func _update_facing(move_dir: Vector3) -> void:
