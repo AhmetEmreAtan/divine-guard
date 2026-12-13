@@ -84,6 +84,14 @@ var _knock := Vector3.ZERO
 var _mat: StandardMaterial3D
 var _base_color := Color(0.85, 0.3, 0.3)
 var _visual: Node3D
+var _model: Node3D
+var _walk_t := 0.0
+var _walk_amt := 0.0
+## Menzilliler geri çekilirken yorulur: en fazla BACKOFF_MAX sn kaçar, sonra bir süre yerinde durup ateş eder.
+const BACKOFF_MAX := 1.1
+const BACKOFF_REST := 2.6
+var _backoff := 0.0
+var _backoff_rest := 0.0
 var _hp_bar: MeshInstance3D
 
 
@@ -188,7 +196,9 @@ func _ready() -> void:
 		h_model = 3.4
 	elif kind == "brute":
 		h_model = 2.3
-	_visual.add_child(EnemyModel.build(kind, h_model, _mat))
+	_model = EnemyModel.build(kind, h_model, _mat)
+	_visual.add_child(_model)
+	_walk_t = randf() * TAU
 
 	# Can barı (kameraya dönük)
 	_hp_bar = MeshInstance3D.new()
@@ -311,7 +321,7 @@ func _physics_process(delta: float) -> void:
 				elif dist > 9.0:
 					move = dir * speed
 				elif dist < 4.0:
-					move = -dir * speed * 0.7
+					move = -dir * speed * 0.45
 				else:
 					move = dir.cross(Vector3.UP) * _strafe * speed * 0.5
 			elif kind == "archer":
@@ -319,8 +329,8 @@ func _physics_process(delta: float) -> void:
 				_shot_cd -= delta
 				if dist > 10.0:
 					move = dir * speed
-				elif dist < 5.5:
-					move = -dir * speed * 0.85
+				elif dist < 5.5 and _can_back_off(delta):
+					move = -dir * speed * 0.45
 				else:
 					move = dir.cross(Vector3.UP) * _strafe * speed * 0.4
 					if _shot_cd <= 0.0:
@@ -376,11 +386,34 @@ func _physics_process(delta: float) -> void:
 				_state = State.CHASE
 				_mat.emission = Color.BLACK
 
+	_backoff_rest = maxf(_backoff_rest - delta, 0.0)
+	_animate_walk(delta, move)
 	_knock = _knock.move_toward(Vector3.ZERO, 30.0 * delta)
 	velocity = move + _knock
 	velocity.y = 0
 	move_and_slide()
 	global_position.y = 0.0
+
+
+## Kaçma izni: art arda en fazla BACKOFF_MAX sn geri çekilir, sonra BACKOFF_REST sn yerinde kalır.
+## Böylece okçu ve rahip yakalanabilir; kovalayan oyuncudan sonsuza kadar kaçamazlar.
+func _can_back_off(delta: float) -> bool:
+	if _backoff_rest > 0.0:
+		return false
+	_backoff += delta
+	if _backoff >= BACKOFF_MAX:
+		_backoff = 0.0
+		_backoff_rest = BACKOFF_REST
+	return true
+
+
+## Yürüme animasyonu: adım hızı yürüme hızına bağlı, durunca bacaklar yavaşça toparlanır.
+func _animate_walk(delta: float, move: Vector3) -> void:
+	var ms := move.length()
+	var target := clampf(ms / 3.2, 0.0, 1.2) if _state == State.CHASE else 0.0
+	_walk_amt = lerpf(_walk_amt, target, 1.0 - exp(-10.0 * delta))
+	_walk_t += delta * (2.5 + ms * 1.7)
+	EnemyModel.animate(_model, _walk_t, _walk_amt)
 
 
 func _strike(dist: float, dir: Vector3) -> void:
@@ -679,8 +712,8 @@ func _priest_chase(delta: float, dist: float, dir: Vector3) -> Vector3:
 		_ability_cd = 1.0
 	if dist > 11.0:
 		return dir * speed
-	if dist < 6.0:
-		return -dir * speed * 0.9
+	if dist < 6.0 and _can_back_off(delta):
+		return -dir * speed * 0.45
 	if _shot_cd <= 0.0:
 		_begin_windup(Warn.YELLOW)
 		return Vector3.ZERO
