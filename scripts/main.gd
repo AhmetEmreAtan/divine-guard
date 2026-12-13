@@ -6,6 +6,7 @@ const EnemyScript := preload("res://scripts/enemy.gd")
 const CameraScript := preload("res://scripts/top_down_camera.gd")
 const HudScript := preload("res://scripts/hud.gd")
 const WorldScript := preload("res://scripts/world/world.gd")
+const AttackData := preload("res://scripts/attack_data.gd")
 
 ## Köyün içi güvenli; dalgalar oyuncu köyden çıkınca başlar ve oyuncunun çevresinde doğar.
 const SPAWN_MIN := 12.0
@@ -37,6 +38,8 @@ func _ready() -> void:
 	world.set_tracked(player)
 	player.health_changed.connect(_on_player_health_changed)
 	player.died.connect(_on_player_died)
+	player.xp_changed.connect(func(x, n, l): hud.set_xp(x, n, l))
+	player.leveled_up.connect(func(l, unlocked): hud.show_level_up(l, unlocked))
 
 	camera = Camera3D.new()
 	camera.set_script(CameraScript)
@@ -50,6 +53,7 @@ func _ready() -> void:
 	hud.player = player
 	hud.set_health(player.health, player.max_health)
 	hud.set_score(score)
+	hud.set_xp(player.xp, AttackData.xp_needed(player.level), player.level)
 
 
 func _setup_input() -> void:
@@ -66,6 +70,7 @@ func _setup_input() -> void:
 		"skill_burst": [KEY_X],
 		"skill_aura": [KEY_Z],
 		"skill_level_up": [KEY_L],
+		"skill_panel": [KEY_T],
 		"restart": [KEY_R],
 		"menu": [KEY_ESCAPE],
 	}
@@ -129,9 +134,10 @@ func _spawn_enemy(brute: bool) -> void:
 	enemy.died.connect(_on_enemy_died)
 
 
-func _on_enemy_died(points: int) -> void:
+func _on_enemy_died(points: int, _pos: Vector3, _brute: bool) -> void:
 	score += points
 	hud.set_score(score)
+	player.add_xp(points)
 
 
 func _on_player_health_changed(current: float, maximum: float) -> void:

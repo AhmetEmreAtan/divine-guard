@@ -1,40 +1,47 @@
 extends CharacterBody3D
-## Oyuncu (Alden): WASD ile hareket, fareye dönme, sol tıkla 1-2-3 kombo, sağ tıkla sert vuruş,
-## atılma (dash), can ve dört ilahi yetenek (Shift, C, X, Z).
+## Oyuncu (Alden): WASD ile hareket, fareye dönme, sol tıkla 3'lü kombo, sağ tıkla ağır saldırı,
+## Boşluk ile atılma, can, deneyim/seviye ve seçilen ilahi yolun dört yeteneği (Shift, C, X, Z).
+## Sınıfa özel sayılar: scripts/attack_data.gd (saldırılar) ve scripts/skill_data.gd (yetenekler).
 
 signal health_changed(current: float, maximum: float)
 signal died
+signal xp_changed(xp: int, needed: int, level: int)
+signal leveled_up(level: int, unlocked: String)
 
 const SkillData := preload("res://scripts/skill_data.gd")
+const AttackData := preload("res://scripts/attack_data.gd")
 const CharacterModel := preload("res://scripts/character_model.gd")
 const GameState := preload("res://scripts/game_state.gd")
+const ClassData := preload("res://scripts/class_data.gd")
+const FX := preload("res://scripts/fx.gd")
+const Projectile := preload("res://scripts/projectile.gd")
+const AreaEffect := preload("res://scripts/area_effect.gd")
 
-const SPEED := 7.0
 const ACCEL := 40.0
 const DASH_SPEED := 22.0
 const DASH_TIME := 0.16
 const DASH_COOLDOWN := 0.7
-
-## Vuruş tablosu. Denge için sadece bu sayıları değiştirmek yeterli.
-## windup: hazırlık (sn), active: vuruş anı, recover: toparlanma, dmg: hasar, reach: menzil (m),
-## arc: vuruş açısı (derece), knock: geri itme çarpanı, lunge: öne atılma hızı, move: saldırırken hız çarpanı
-const COMBO := [
-	{"name": "Yatay kesik", "windup": 0.07, "active": 0.12, "recover": 0.12, "dmg": 10.0, "reach": 2.6, "arc": 120.0, "knock": 1.0, "lunge": 3.0, "move": 0.45},
-	{"name": "Ters kesik", "windup": 0.07, "active": 0.12, "recover": 0.12, "dmg": 12.0, "reach": 2.6, "arc": 120.0, "knock": 1.0, "lunge": 3.0, "move": 0.45},
-	{"name": "Tepeden vuruş", "windup": 0.16, "active": 0.1, "recover": 0.24, "dmg": 20.0, "reach": 3.0, "arc": 70.0, "knock": 1.6, "lunge": 7.0, "move": 0.2},
-]
-const HEAVY := {"name": "Sert vuruş", "windup": 0.45, "active": 0.1, "recover": 0.35, "dmg": 35.0, "reach": 3.2, "arc": 160.0, "knock": 2.2, "lunge": 4.0, "move": 0.15}
 const COMBO_WINDOW := 0.45  # vuruş bitince bir sonraki adıma geçmek için süre; geçerse kombo 1'e döner
-const HEAVY_COOLDOWN := 0.6
+const TARGET_RANGE := 12.0  # fareye en yakın düşmanı seçen yeteneklerin en uzak menzili
 
 var camera: Camera3D
+var class_id := "kutsal_savasci"
+var accent := Color(1.0, 0.82, 0.35)
 var max_health := 100.0
 var health := 100.0
+var move_speed := 7.0
+var base_crit := 0.05
 var facing := Vector3.FORWARD
+
+# Deneyim ve seviye
+var level := 1
+var xp := 0
+var skill_points := 0
 
 var _dash_timer := 0.0
 var _dash_cd := 0.0
 var _dash_dir := Vector3.ZERO
+var _dash_speed := DASH_SPEED
 var _attack: Dictionary = {}  # şu anki vuruş (boşsa saldırmıyor)
 var _attack_t := 0.0  # vuruşun başından beri geçen süre
 var _attack_hit_done := false
@@ -42,17 +49,28 @@ var _combo_step := 0  # sıradaki kombo adımı (0, 1, 2)
 var _combo_timer := 0.0
 var _queued := ""  # vuruş sürerken basılan bir sonraki saldırı ("light" / "heavy")
 var _heavy_cd := 0.0
+var heavy_cooldown := 0.6
 var _invuln := 0.0
 var _dead := false
+var _combo_table: Array = []
+var _heavy_table: Dictionary = {}
 
-# Yetenekler
+# Yetenekler: seviye 0 = henüz açılmadı
+var skill_order: Array = []
 var skill_levels := {}
 var skill_cooldowns := {}
 var speed_timer := 0.0
 var aura_timer := 0.0
+var shield_timer := 0.0
+var shield_hp := 0.0
+var crit_timer := 0.0
+var step_timer := 0.0  # Işık Adımı'ndan sonra ilk saldırı güçlü
 var _speed_bonus := 0.0
 var _aura_reduction := 0.0
+var _crit_bonus := 0.0
+var _step_bonus := 0.0
 var _aura_mesh: MeshInstance3D
+var _aura_mat: StandardMaterial3D
 
 var _visual: Node3D
 var _speed_light: OmniLight3D
@@ -68,6 +86,19 @@ func _ready() -> void:
 	collision_layer = 2
 	collision_mask = 1 | 4
 
+	class_id = GameState.selected_class
+	if not AttackData.ATTACKS.has(class_id):
+		class_id = "kutsal_savasci"
+	accent = ClassData.CLASSES[class_id]["color"]
+	var st: Dictionary = AttackData.STATS[class_id]
+	max_health = st["hp"]
+	health = max_health
+	move_speed = st["speed"]
+	base_crit = st["crit"]
+	_combo_table = AttackData.ATTACKS[class_id]["combo"]
+	_heavy_table = AttackData.ATTACKS[class_id]["heavy"]
+	heavy_cooldown = AttackData.ATTACKS[class_id]["heavy_cd"]
+
 	var shape := CollisionShape3D.new()
 	var capsule := CapsuleShape3D.new()
 	capsule.radius = 0.45
@@ -80,33 +111,36 @@ func _ready() -> void:
 	add_child(_visual)
 
 	# 3D Alden modeli: seçilen ilahi yola göre kıyafet ve silah değişir (yüzü -Z'ye bakar)
-	_model = CharacterModel.build(GameState.selected_class)
+	_model = CharacterModel.build(class_id)
 	_visual.add_child(_model)
 	_arm_r = _model.get_node("ArmR")
 	_arm_l = _model.get_node("ArmL")
 
-	# Divine Speed açıkken karakterin etrafında yanan altın ışık
+	# Hız güçlendirmesi açıkken karakterin etrafında yanan ışık
 	_speed_light = OmniLight3D.new()
-	_speed_light.light_color = Color(1.0, 0.85, 0.4)
+	_speed_light.light_color = accent
 	_speed_light.light_energy = 1.5
 	_speed_light.omni_range = 2.5
 	_speed_light.position.y = 1.0
 	_speed_light.visible = false
 	_visual.add_child(_speed_light)
 
-	# Guardian Aura görseli: karakteri saran yarı saydam altın küre
+	# Koruma küresi: Guardian Aura (altın) veya Işık Kalkanı (mavi)
 	_aura_mesh = MeshInstance3D.new()
 	var am := SphereMesh.new()
 	am.radius = 1.3
 	am.height = 2.2
 	_aura_mesh.mesh = am
 	_aura_mesh.position.y = 0.9
-	_aura_mesh.material_override = _glow_material(Color(1.0, 0.85, 0.3, 0.28))
+	_aura_mat = FX.glow_material(Color(1.0, 0.85, 0.3, 0.28))
+	_aura_mesh.material_override = _aura_mat
 	_aura_mesh.visible = false
 	add_child(_aura_mesh)
 
-	for id in SkillData.ORDER:
-		skill_levels[id] = 1
+	skill_order = SkillData.order_for(class_id)
+	for i in skill_order.size():
+		var id: String = skill_order[i]
+		skill_levels[id] = 1 if level >= SkillData.UNLOCK[i] else 0
 		skill_cooldowns[id] = 0.0
 
 
@@ -128,17 +162,15 @@ func _physics_process(delta: float) -> void:
 	_update_facing(move_dir)
 
 	if Input.is_action_just_pressed("dash") and _dash_cd <= 0.0:
-		_dash_dir = move_dir.normalized() if move_dir.length() > 0.1 else facing
-		_dash_timer = DASH_TIME
+		_start_dash(move_dir.normalized() if move_dir.length() > 0.1 else facing, DASH_SPEED, DASH_TIME)
 		_dash_cd = DASH_COOLDOWN
-		_invuln = max(_invuln, DASH_TIME + 0.05)
 
 	if _dash_timer > 0.0:
 		_dash_timer -= delta
-		velocity = _dash_dir * DASH_SPEED
+		velocity = _dash_dir * _dash_speed
 	else:
 		var move_mul: float = _attack["move"] if not _attack.is_empty() else 1.0
-		var target_vel := move_dir * SPEED * move_mul * (1.0 + (_speed_bonus if speed_timer > 0.0 else 0.0))
+		var target_vel := move_dir * move_speed * move_mul * (1.0 + (_speed_bonus if speed_timer > 0.0 else 0.0))
 		velocity.x = move_toward(velocity.x, target_vel.x, ACCEL * delta)
 		velocity.z = move_toward(velocity.z, target_vel.z, ACCEL * delta)
 	velocity.y = 0.0
@@ -153,6 +185,13 @@ func _physics_process(delta: float) -> void:
 
 	# Hasar sonrası yanıp sönme
 	_visual.visible = not (_invuln > 0.0 and _dash_timer <= 0.0 and int(_invuln * 20) % 2 == 0)
+
+
+func _start_dash(dir: Vector3, spd: float, time: float) -> void:
+	_dash_dir = dir
+	_dash_speed = spd
+	_dash_timer = time
+	_invuln = max(_invuln, time + 0.05)
 
 
 func _update_facing(move_dir: Vector3) -> void:
@@ -184,6 +223,64 @@ func _mouse_ground_point() -> Variant:
 	return from + dir * t
 
 
+## Fare noktası; yoksa karakterin önünde bir nokta. max_dist ile sınırlanır.
+func _aim_point(max_dist: float) -> Vector3:
+	var aim: Variant = _mouse_ground_point()
+	var p: Vector3 = aim if aim != null else global_position + facing * max_dist * 0.6
+	var to := p - global_position
+	to.y = 0
+	if to.length() > max_dist:
+		p = global_position + to.normalized() * max_dist
+	p.y = 0
+	return p
+
+
+## Fare noktasına en yakın düşman (oyuncuya en fazla max_dist uzaklıkta).
+func _enemy_near_aim(max_dist: float) -> Node3D:
+	var aim: Variant = _mouse_ground_point()
+	var p: Vector3 = aim if aim != null else global_position + facing * 3.0
+	var best: Node3D = null
+	var best_d := 3.5  # fareden en fazla bu kadar uzaktaki düşman seçilir
+	for enemy in get_tree().get_nodes_in_group("enemies"):
+		if global_position.distance_to(enemy.global_position) > max_dist:
+			continue
+		var d := Vector2(enemy.global_position.x - p.x, enemy.global_position.z - p.z).length()
+		if d < best_d:
+			best_d = d
+			best = enemy
+	if best == null:
+		# Farenin yakınında yoksa önümüzdeki en yakın düşman
+		var nearest := max_dist
+		for enemy in get_tree().get_nodes_in_group("enemies"):
+			var to: Vector3 = enemy.global_position - global_position
+			to.y = 0
+			if to.length() < nearest and (to.length() < 2.0 or facing.angle_to(to.normalized()) < 0.8):
+				nearest = to.length()
+				best = enemy
+	return best
+
+
+# ---------------------------------------------------------------- Hasar
+
+func damage_mult() -> float:
+	return 1.0 + AttackData.DMG_PER_LEVEL * (level - 1)
+
+
+func crit_chance() -> float:
+	return base_crit + (_crit_bonus if crit_timer > 0.0 else 0.0)
+
+
+## Tüm oyuncu hasarı buradan geçer: seviye çarpanı, kritik vuruş ve hasar sayısı.
+func deal_damage(enemy: Node, amount: float, dir: Vector3, knock := 1.0, mult := 1.0) -> void:
+	if not is_instance_valid(enemy) or not enemy.is_in_group("enemies"):
+		return
+	var dmg := amount * damage_mult() * mult
+	var crit := randf() < crit_chance()
+	if crit:
+		dmg *= AttackData.CRIT_MULT
+	enemy.take_hit(dmg, dir * knock, crit)
+
+
 # ---------------------------------------------------------------- Vuruşlar
 
 func _request_attack(kind: String) -> void:
@@ -199,13 +296,13 @@ func _start_attack(kind: String) -> void:
 	if kind == "heavy":
 		if _heavy_cd > 0.0:
 			return
-		_attack = HEAVY.duplicate()
+		_attack = _heavy_table.duplicate()
 		_attack["kind"] = "heavy"
 		_combo_step = 0
 	else:
 		if _combo_timer <= 0.0:
 			_combo_step = 0
-		_attack = COMBO[_combo_step].duplicate()
+		_attack = _combo_table[_combo_step].duplicate()
 		_attack["kind"] = "light"
 		_attack["step"] = _combo_step
 	_attack_t = 0.0
@@ -230,14 +327,17 @@ func _update_attack(delta: float) -> void:
 	if not _attack_hit_done and _attack_t >= a["windup"]:
 		_attack_hit_done = true
 		velocity += facing * a["lunge"]
-		_deal_hit(a)
+		if a.has("shot"):
+			_fire_shot(a)
+		else:
+			_deal_hit(a)
 	if _attack_t >= a["windup"] + a["active"] + a["recover"]:
 		var was_heavy: bool = a["kind"] == "heavy"
 		_attack = {}
 		if was_heavy:
-			_heavy_cd = HEAVY_COOLDOWN
+			_heavy_cd = heavy_cooldown
 		else:
-			_combo_step = (_combo_step + 1) % COMBO.size()
+			_combo_step = (_combo_step + 1) % _combo_table.size()
 			_combo_timer = COMBO_WINDOW
 		if _queued != "":
 			_start_attack(_queued)
@@ -245,9 +345,18 @@ func _update_attack(delta: float) -> void:
 			_rest_pose()
 
 
+## Işık Adımı'ndan sonraki ilk saldırının ek hasarı (bir kez kullanılır).
+func _consume_step_bonus() -> float:
+	if step_timer > 0.0:
+		step_timer = 0.0
+		return 1.0 + _step_bonus
+	return 1.0
+
+
 func _deal_hit(a: Dictionary) -> void:
 	var half_arc := deg_to_rad(a["arc"]) / 2.0
 	var hit_any := false
+	var bonus := _consume_step_bonus()
 	for enemy in get_tree().get_nodes_in_group("enemies"):
 		var to: Vector3 = enemy.global_position - global_position
 		to.y = 0
@@ -256,14 +365,48 @@ func _deal_hit(a: Dictionary) -> void:
 		if to.length() > 0.01 and facing.angle_to(to.normalized()) > half_arc:
 			continue
 		var dir := to.normalized() if to.length() > 0.01 else facing
-		enemy.take_hit(a["dmg"], dir * a["knock"])
+		var mult := bonus
+		# Yargıç arkadan vurursa ek hasar
+		if class_id == "ilahi_yargic" and enemy.has_method("is_behind") and enemy.is_behind(global_position):
+			mult *= AttackData.BACKSTAB
+		deal_damage(enemy, a["dmg"], dir, a["knock"], mult)
 		hit_any = true
 	if camera and camera.has_method("shake"):
 		var strong: bool = a["kind"] == "heavy" or a.get("step", 0) == 2
 		if hit_any or strong:
 			camera.shake(0.35 if a["kind"] == "heavy" else (0.2 if strong else 0.1))
 	if a["kind"] == "heavy":
-		_ring_effect(Color(1.0, 0.85, 0.4, 0.8), a["reach"], 0.3)
+		FX.ring(get_parent(), global_position, Color(accent, 0.8), a["reach"], 0.3)
+
+
+func _fire_shot(a: Dictionary) -> void:
+	var s: Dictionary = a["shot"]
+	var n: int = s.get("spread", 1)
+	var spread := deg_to_rad(s.get("spread_deg", 0.0))
+	var bonus := _consume_step_bonus()
+	for i in n:
+		var ang := 0.0 if n == 1 else lerpf(-spread, spread, float(i) / (n - 1))
+		_spawn_projectile(facing.rotated(Vector3.UP, ang), a["dmg"] * bonus, s, a["knock"])
+	if camera and camera.has_method("shake") and a["kind"] == "heavy":
+		camera.shake(0.12)
+
+
+func _spawn_projectile(dir: Vector3, dmg: float, s: Dictionary, knock: float, col := Color(0, 0, 0, 0)) -> void:
+	var p := Node3D.new()
+	p.set_script(Projectile)
+	p.shooter = self
+	p.dir = dir
+	p.damage = dmg
+	p.knock = knock
+	p.speed = s.get("speed", 20.0)
+	p.max_range = s.get("range", 14.0)
+	p.pierce = s.get("pierce", 0)
+	p.explode = s.get("explode", 0.0)
+	p.shape = s.get("shape", "orb")
+	p.size = s.get("size", 0.22)
+	p.color = accent.lightened(0.35) if col.a == 0.0 else col
+	p.position = global_position + dir * 0.6 + Vector3(0, 1.0, 0)
+	get_parent().add_child(p)
 
 
 ## Kol ve gövde animasyonu. Kol ekleminde X+ kolu öne kaldırır, Y+ kolu sola (karakterin solu) çevirir.
@@ -277,6 +420,20 @@ func _play_attack_anim(kind: String) -> void:
 	var rec: float = a["recover"]
 	var step: int = a.get("step", -1)
 	var tw := _anim
+	match class_id:
+		"isik_buyucusu":
+			_anim_mage(tw, kind, step, w, act)
+		"isik_okcusu":
+			_anim_archer(tw, kind, w, act)
+		"ilahi_yargic":
+			_anim_judge(tw, kind, step, w, act)
+		_:
+			_anim_warrior(tw, kind, step, w, act)
+	# Toparlanma: kombo sürerken poz yerinde kalır, sonra _rest_pose dinlenmeye döndürür
+	tw.tween_interval(rec * 0.5)
+
+
+func _anim_warrior(tw: Tween, kind: String, step: int, w: float, act: float) -> void:
 	match [kind, step]:
 		["light", 0]:
 			# 1: sağdan sola yatay kesik
@@ -312,8 +469,63 @@ func _play_attack_anim(kind: String) -> void:
 			tw.parallel().tween_property(_arm_l, "rotation_degrees", Vector3(30, 0, 0), act)
 			tw.parallel().tween_property(_model, "rotation_degrees", Vector3(-18, -35, 0), act)
 			tw.tween_callback(func(): _speed_light.visible = speed_timer > 0.0)
-	# Toparlanma: kombo sürerken poz yerinde kalır, sonra _rest_pose dinlenmeye döndürür
-	tw.tween_interval(rec * 0.5)
+
+
+func _anim_mage(tw: Tween, kind: String, step: int, w: float, act: float) -> void:
+	if kind == "heavy" or step == 2:
+		# Asayı iki elle yukarı kaldırıp ileri savurma
+		tw.tween_property(_arm_r, "rotation_degrees", Vector3(160, 10, 0), w).set_ease(Tween.EASE_OUT)
+		tw.parallel().tween_property(_arm_l, "rotation_degrees", Vector3(150, -10, 0), w)
+		tw.parallel().tween_property(_model, "rotation_degrees:x", 8.0, w)
+		tw.parallel().tween_callback(func(): _speed_light.visible = true)
+		tw.tween_property(_arm_r, "rotation_degrees", Vector3(85, 0, 0), act).set_ease(Tween.EASE_IN)
+		tw.parallel().tween_property(_arm_l, "rotation_degrees", Vector3(80, 0, 0), act)
+		tw.parallel().tween_property(_model, "rotation_degrees:x", -10.0, act)
+		tw.tween_callback(func(): _speed_light.visible = speed_timer > 0.0)
+	else:
+		var arm := _arm_l if step == 1 else _arm_r
+		tw.tween_property(arm, "rotation_degrees", Vector3(60, 0, 0), w).set_ease(Tween.EASE_OUT)
+		tw.tween_property(arm, "rotation_degrees", Vector3(95, 0, 0), act)
+
+
+func _anim_archer(tw: Tween, kind: String, w: float, act: float) -> void:
+	# Sol kol yayı öne uzatır, sağ kol kirişi geriye çeker ve bırakır
+	var pull := Vector3(95, -60, 0) if kind == "heavy" else Vector3(90, -40, 0)
+	tw.tween_property(_arm_l, "rotation_degrees", Vector3(90, 0, 0), w * 0.5).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(_arm_r, "rotation_degrees", pull, w).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(_model, "rotation_degrees:y", 20.0, w)
+	if kind == "heavy":
+		tw.parallel().tween_callback(func(): _speed_light.visible = true)
+	tw.tween_property(_arm_r, "rotation_degrees", Vector3(70, 20, 0), act)
+	tw.tween_callback(func(): _speed_light.visible = speed_timer > 0.0)
+
+
+func _anim_judge(tw: Tween, kind: String, step: int, w: float, act: float) -> void:
+	match [kind, step]:
+		["light", 0]:
+			tw.tween_property(_arm_r, "rotation_degrees", Vector3(50, -70, -10), w)
+			tw.tween_callback(_slash_arc.bind(-60.0, 60.0, 2.0, 10.0, act))
+			tw.tween_property(_arm_r, "rotation_degrees", Vector3(50, 60, 10), act).set_ease(Tween.EASE_OUT)
+		["light", 1]:
+			tw.tween_property(_arm_l, "rotation_degrees", Vector3(50, 70, 10), w)
+			tw.tween_callback(_slash_arc.bind(60.0, -60.0, 2.0, -10.0, act))
+			tw.tween_property(_arm_l, "rotation_degrees", Vector3(50, -60, -10), act).set_ease(Tween.EASE_OUT)
+		["light", 2]:
+			tw.tween_property(_arm_r, "rotation_degrees", Vector3(120, 40, 0), w)
+			tw.parallel().tween_property(_arm_l, "rotation_degrees", Vector3(120, -40, 0), w)
+			tw.tween_callback(_slash_arc.bind(-75.0, 75.0, 2.4, 35.0, act))
+			tw.tween_callback(_slash_arc.bind(75.0, -75.0, 2.4, -35.0, act))
+			tw.tween_property(_arm_r, "rotation_degrees", Vector3(40, -50, 0), act).set_ease(Tween.EASE_IN)
+			tw.parallel().tween_property(_arm_l, "rotation_degrees", Vector3(40, 50, 0), act)
+		_:
+			# Saplama: iki hançer öne, gövde ileri atılır
+			tw.tween_property(_arm_r, "rotation_degrees", Vector3(40, 0, 0), w)
+			tw.parallel().tween_property(_arm_l, "rotation_degrees", Vector3(40, 0, 0), w)
+			tw.parallel().tween_property(_model, "rotation_degrees:x", 10.0, w)
+			tw.tween_property(_arm_r, "rotation_degrees", Vector3(95, 0, 0), act).set_trans(Tween.TRANS_EXPO)
+			tw.parallel().tween_property(_arm_l, "rotation_degrees", Vector3(95, 0, 0), act)
+			tw.parallel().tween_property(_model, "rotation_degrees:x", -16.0, act)
+			tw.tween_callback(func(): FX.ring(get_parent(), global_position + facing * 2.0, Color(accent, 0.7), 1.2, 0.2))
 
 
 func _rest_pose() -> void:
@@ -325,7 +537,7 @@ func _rest_pose() -> void:
 	_anim.tween_property(_model, "rotation_degrees", Vector3.ZERO, 0.15)
 
 
-## Kılıcın arkasında bıraktığı yarım ay şeklinde ışık izi.
+## Silahın arkasında bıraktığı yarım ay şeklinde ışık izi.
 ## from/to: karakterin önüne göre açı (derece, + sol), tilt: izin eğimi (90 = dikey), time: süpürme süresi.
 func _slash_arc(from_deg: float, to_deg: float, radius: float, tilt: float, time: float) -> void:
 	var holder := Node3D.new()
@@ -343,7 +555,7 @@ func _slash_arc(from_deg: float, to_deg: float, radius: float, tilt: float, time
 		var a1 := deg_to_rad(lerp(from_deg, to_deg, t1))
 		var p0 := Vector3(-sin(a0), 0, -cos(a0))
 		var p1 := Vector3(-sin(a1), 0, -cos(a1))
-		# Kılıcın ucuna doğru kalınlaşan iz
+		# Silahın ucuna doğru kalınlaşan iz
 		var w0 := lerpf(inner, radius * 0.8, t0)
 		var w1 := lerpf(inner, radius * 0.8, t1)
 		st.add_vertex(p0 * w0)
@@ -354,7 +566,8 @@ func _slash_arc(from_deg: float, to_deg: float, radius: float, tilt: float, time
 		st.add_vertex(p1 * w1)
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
-	var mat := _glow_material(Color(1.0, 0.9, 0.55, 0.6))
+	var col := Color(1.0, 0.9, 0.55, 0.6) if class_id == "kutsal_savasci" else Color(accent.lightened(0.3), 0.6)
+	var mat := FX.glow_material(col)
 	mi.material_override = mat
 	holder.add_child(mi)
 	holder.scale = Vector3(0.6, 1, 0.6)
@@ -369,9 +582,20 @@ func take_damage(amount: float, from_dir: Vector3) -> void:
 		return
 	if aura_timer > 0.0:
 		amount *= 1.0 - _aura_reduction
+	# Işık Kalkanı önce hasarı emer
+	if shield_timer > 0.0 and shield_hp > 0.0:
+		var absorbed: float = min(shield_hp, amount)
+		shield_hp -= absorbed
+		amount -= absorbed
+		FX.ring(get_parent(), global_position, Color(0.6, 0.8, 1.0, 0.6), 1.4, 0.2)
+		if shield_hp <= 0.0:
+			shield_timer = 0.0
+	velocity += from_dir * 8.0
+	if amount <= 0.0:
+		_invuln = 0.3
+		return
 	health = max(health - amount, 0.0)
 	_invuln = 0.8
-	velocity += from_dir * 8.0
 	health_changed.emit(health, max_health)
 	if camera and camera.has_method("shake"):
 		camera.shake(0.3)
@@ -383,60 +607,251 @@ func take_damage(amount: float, from_dir: Vector3) -> void:
 		died.emit()
 
 
+func heal(amount: float) -> void:
+	health = min(health + amount, max_health)
+	health_changed.emit(health, max_health)
+
+
+# ---------------------------------------------------------------- Deneyim ve seviye
+
+func add_xp(amount: int) -> void:
+	if level >= AttackData.MAX_CHAR_LEVEL:
+		return
+	xp += amount
+	while level < AttackData.MAX_CHAR_LEVEL and xp >= AttackData.xp_needed(level):
+		xp -= AttackData.xp_needed(level)
+		_level_up()
+	if level >= AttackData.MAX_CHAR_LEVEL:
+		xp = 0
+	xp_changed.emit(xp, AttackData.xp_needed(level), level)
+
+
+func _level_up() -> void:
+	level += 1
+	max_health += AttackData.HP_PER_LEVEL
+	health = max_health
+	health_changed.emit(health, max_health)
+	skill_points += 1
+	var unlocked := ""
+	for i in skill_order.size():
+		var id: String = skill_order[i]
+		if skill_levels[id] == 0 and level >= SkillData.UNLOCK[i]:
+			skill_levels[id] = 1
+			unlocked = SkillData.SKILLS[id]["name"]
+	FX.ring(get_parent(), global_position, Color(1.0, 0.9, 0.5, 0.8), 3.0, 0.6, true)
+	FX.float_text(get_parent(), global_position, "Seviye %d!" % level, Color(1.0, 0.88, 0.4))
+	leveled_up.emit(level, unlocked)
+
+
+## Yetenek puanı harcayarak yeteneği bir seviye yükseltir (açılmış olmalı, en fazla 5).
+func spend_point(id: String) -> bool:
+	if skill_points <= 0 or not skill_levels.has(id):
+		return false
+	var l: int = skill_levels[id]
+	if l <= 0 or l >= SkillData.MAX_LEVEL:
+		return false
+	skill_levels[id] = l + 1
+	skill_points -= 1
+	return true
+
+
+## Test: bir sonraki seviyeye atla.
+func debug_level_up() -> void:
+	add_xp(AttackData.xp_needed(level) - xp)
+
+
 # ---------------------------------------------------------------- Yetenekler
 
 func skill_stats(id: String) -> Dictionary:
-	return SkillData.SKILLS[id]["levels"][skill_levels[id] - 1]
+	return SkillData.SKILLS[id]["levels"][max(skill_levels[id], 1) - 1]
+
+
+## HUD için etkin güçlendirmeler: [{icon, time}]
+func active_buffs() -> Array:
+	var out := []
+	if speed_timer > 0.0:
+		out.append({"icon": "speed", "time": speed_timer})
+	if aura_timer > 0.0:
+		out.append({"icon": "aura", "time": aura_timer})
+	if shield_timer > 0.0:
+		out.append({"icon": "shield", "time": shield_timer})
+	if crit_timer > 0.0:
+		out.append({"icon": "eye", "time": crit_timer})
+	if step_timer > 0.0:
+		out.append({"icon": "step", "time": step_timer})
+	return out
 
 
 func _update_skills(delta: float) -> void:
-	for id in SkillData.ORDER:
+	for i in skill_order.size():
+		var id: String = skill_order[i]
 		skill_cooldowns[id] = max(skill_cooldowns[id] - delta, 0.0)
-		if Input.is_action_just_pressed(SkillData.SKILLS[id]["action"]) and skill_cooldowns[id] <= 0.0:
-			_cast(id)
-	# Test kolaylığı: L tüm yetenekleri bir seviye yükseltir (5'ten sonra 1'e döner).
+		if Input.is_action_just_pressed(SkillData.ACTIONS[i]) and skill_cooldowns[id] <= 0.0 and skill_levels[id] > 0:
+			if _cast(id):
+				skill_cooldowns[id] = skill_stats(id)["cooldown"]
 	if Input.is_action_just_pressed("skill_level_up"):
-		for id in SkillData.ORDER:
-			skill_levels[id] = skill_levels[id] % SkillData.MAX_LEVEL + 1
+		debug_level_up()
 
 	if speed_timer > 0.0:
 		speed_timer = max(speed_timer - delta, 0.0)
 		_speed_light.visible = speed_timer > 0.0
 	if aura_timer > 0.0:
 		aura_timer = max(aura_timer - delta, 0.0)
-		_aura_mesh.visible = aura_timer > 0.0
+	if shield_timer > 0.0:
+		shield_timer = max(shield_timer - delta, 0.0)
+	crit_timer = max(crit_timer - delta, 0.0)
+	step_timer = max(step_timer - delta, 0.0)
+	_aura_mesh.visible = aura_timer > 0.0 or shield_timer > 0.0
+	if _aura_mesh.visible:
 		_aura_mesh.rotation.y += delta
+		_aura_mat.albedo_color = Color(0.55, 0.78, 1.0, 0.3) if shield_timer > 0.0 else Color(1.0, 0.85, 0.3, 0.28)
 
 
-func _cast(id: String) -> void:
+## Yeteneği kullanır. false dönerse (ör. hedef yok) bekleme süresi başlamaz.
+func _cast(id: String) -> bool:
 	var st := skill_stats(id)
-	skill_cooldowns[id] = st["cooldown"]
+	var root := get_parent()
 	match id:
+		# ---------------- Kutsal Savaşçı
 		"divine_speed":
 			_speed_bonus = st["bonus"]
 			speed_timer = st["duration"]
 			_speed_light.visible = true
-			_ring_effect(Color(1.0, 0.9, 0.5, 0.7), 1.8, 0.35)
+			FX.ring(root, global_position, Color(1.0, 0.9, 0.5, 0.7), 1.8, 0.35)
 		"divine_heal":
-			health = min(health + st["heal"], max_health)
-			health_changed.emit(health, max_health)
-			_ring_effect(Color(0.4, 1.0, 0.5, 0.7), 1.5, 0.5, true)
+			heal(st["heal"])
+			FX.ring(root, global_position, Color(0.4, 1.0, 0.5, 0.7), 1.5, 0.5, true)
 		"light_burst":
 			_light_burst(st["damage"], st["radius"])
 		"guardian_aura":
 			_aura_reduction = st["reduction"]
 			aura_timer = st["duration"]
-			_aura_mesh.visible = true
-			_ring_effect(Color(1.0, 0.8, 0.3, 0.6), st["radius"], 0.4)
+			FX.ring(root, global_position, Color(1.0, 0.8, 0.3, 0.6), st["radius"], 0.4)
 			for enemy in get_tree().get_nodes_in_group("enemies"):
 				var to: Vector3 = global_position - enemy.global_position
 				to.y = 0
 				if to.length() <= st["radius"] and enemy.has_method("pull_toward"):
 					enemy.pull_toward(global_position)
+		# ---------------- Işık Büyücüsü
+		"holy_blink":
+			var target := _aim_point(st["distance"])
+			var motion := target - global_position
+			motion.y = 0
+			if motion.length() < 0.5:
+				motion = facing * st["distance"]
+			FX.blast(root, global_position + Vector3(0, 0.9, 0), Color(accent, 0.45), 0.9)
+			move_and_collide(motion)  # duvarın içine ışınlanmasın
+			global_position.y = 0.0
+			_invuln = max(_invuln, 0.25)
+			FX.ring(root, global_position, Color(accent, 0.7), 1.6, 0.3)
+		"light_shield":
+			shield_hp = st["absorb"]
+			shield_timer = st["duration"]
+			FX.ring(root, global_position, Color(0.6, 0.8, 1.0, 0.7), 1.8, 0.35, true)
+		"holy_fireball":
+			var dir := facing
+			var aim := _aim_point(14.0) - global_position
+			aim.y = 0
+			if aim.length() > 0.5:
+				dir = aim.normalized()
+			facing = dir
+			_spawn_projectile(dir, st["damage"], {"speed": 15.0, "range": 14.0, "shape": "orb", "size": 0.4, "explode": st["radius"]}, 1.8, Color(1.0, 0.65, 0.25))
+			_cast_pose()
+		"sky_rain":
+			_spawn_area(_aim_point(12.0), st["radius"], st["dps"], st["duration"], "rain", Color(0.7, 0.85, 1.0))
+			_cast_pose()
+		# ---------------- Işık Okçusu
+		"wind_step":
+			var back := -facing
+			_start_dash(back, st["distance"] / 0.18, 0.18)
+			if st["speed"] > 0.0:
+				_speed_bonus = st["speed"]
+				speed_timer = 2.0
+			FX.ring(root, global_position, Color(accent, 0.6), 1.5, 0.3)
+		"holy_arrow":
+			_spawn_projectile(facing, st["damage"], {"speed": 40.0, "range": 24.0, "shape": "arrow", "pierce": st["pierce"]}, 1.5, Color(1.0, 0.95, 0.6))
+			_cast_pose()
+		"arrow_rain":
+			_spawn_area(_aim_point(14.0), st["radius"], st["dps"], st["duration"], "rain", accent)
+			_cast_pose()
+		"hawk_eye":
+			_crit_bonus = st["crit"]
+			crit_timer = st["duration"]
+			FX.ring(root, global_position, Color(accent, 0.7), 2.0, 0.4, true)
+		# ---------------- İlahi Yargıç
+		"light_step":
+			var e := _enemy_near_aim(st["range"])
+			if e == null:
+				FX.float_text(root, global_position, "Hedef yok", Color(1, 1, 1, 0.8), 0.0016)
+				return false
+			FX.blast(root, global_position + Vector3(0, 0.9, 0), Color(accent, 0.45), 0.9)
+			var fwd: Vector3 = e.forward() if e.has_method("forward") else (global_position - e.global_position).normalized()
+			global_position = e.global_position - fwd * (e.radius + 0.9)
+			global_position.y = 0.0
+			var to: Vector3 = e.global_position - global_position
+			to.y = 0
+			if to.length() > 0.01:
+				facing = to.normalized()
+				_visual.rotation.y = atan2(-facing.x, -facing.z)
+			_step_bonus = st["bonus"]
+			step_timer = 3.0
+			_invuln = max(_invuln, 0.3)
+			FX.ring(root, global_position, Color(accent, 0.7), 1.4, 0.3)
+		"judgment_mark":
+			var e := _enemy_near_aim(TARGET_RANGE)
+			if e == null:
+				FX.float_text(root, global_position, "Hedef yok", Color(1, 1, 1, 0.8), 0.0016)
+				return false
+			e.apply_mark(st["amp"], st["duration"])
+			FX.bolt(root, e.global_position, Color(accent, 0.8), 0.12)
+		"blade_storm":
+			var a := _spawn_area(global_position, st["radius"], st["dps"], st["duration"], "storm", accent)
+			a.follow = self
+		"final_verdict":
+			var e := _enemy_near_aim(8.0)
+			if e == null:
+				FX.float_text(root, global_position, "Hedef yok", Color(1, 1, 1, 0.8), 0.0016)
+				return false
+			var dir: Vector3 = e.global_position - global_position
+			dir.y = 0
+			FX.bolt(root, e.global_position, Color(0.95, 0.8, 1.0, 0.95), 0.5)
+			if e.hp_ratio() <= st["threshold"] and not e.is_boss:
+				FX.float_text(root, e.global_position, "HÜKÜM", Color(0.9, 0.7, 1.0))
+				e.take_hit(e.hp + 1.0, dir.normalized() * 2.0, true)
+			else:
+				deal_damage(e, st["damage"], dir.normalized(), 1.5)
+			if camera and camera.has_method("shake"):
+				camera.shake(0.35)
+	return true
+
+
+func _cast_pose() -> void:
+	if not _attack.is_empty():
+		return
+	if _anim:
+		_anim.kill()
+	_anim = create_tween()
+	_anim.tween_property(_arm_r, "rotation_degrees", Vector3(100, 0, 0), 0.08)
+	_anim.tween_interval(0.15)
+	_anim.tween_callback(_rest_pose)
+
+
+func _spawn_area(pos: Vector3, radius: float, dps: float, duration: float, kind: String, col: Color) -> Node3D:
+	var a := Node3D.new()
+	a.set_script(AreaEffect)
+	a.shooter = self
+	a.radius = radius
+	a.dps = dps
+	a.duration = duration
+	a.kind = kind
+	a.color = col
+	a.position = Vector3(pos.x, 0, pos.z)
+	get_parent().add_child(a)
+	return a
 
 
 func _light_burst(damage: float, radius: float) -> void:
-	_ring_effect(Color(0.75, 0.9, 1.0, 0.8), radius, 0.3)
+	FX.ring(get_parent(), global_position, Color(0.75, 0.9, 1.0, 0.8), radius, 0.3)
 	var flash := OmniLight3D.new()
 	flash.light_color = Color(0.8, 0.9, 1.0)
 	flash.light_energy = 6.0
@@ -452,55 +867,8 @@ func _light_burst(damage: float, radius: float) -> void:
 		to.y = 0
 		if to.length() > radius + enemy.radius:
 			continue
-		_bolt_effect(enemy.global_position)
-		enemy.take_hit(damage, to.normalized() if to.length() > 0.01 else facing)
+		FX.bolt(get_parent(), enemy.global_position)
+		deal_damage(enemy, damage, to.normalized() if to.length() > 0.01 else facing)
 		hit_any = true
 	if camera and camera.has_method("shake"):
 		camera.shake(0.35 if hit_any else 0.15)
-
-
-# ---------------------------------------------------------------- Efektler
-
-func _glow_material(c: Color) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.albedo_color = c
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	return m
-
-
-## Yerde genişleyip kaybolan halka. rise = true ise yukarı doğru yükselir (iyileşme).
-func _ring_effect(c: Color, radius: float, time: float, rise := false) -> void:
-	var ring := MeshInstance3D.new()
-	var tm := TorusMesh.new()
-	tm.inner_radius = 0.85
-	tm.outer_radius = 1.0
-	ring.mesh = tm
-	var mat := _glow_material(c)
-	ring.material_override = mat
-	get_parent().add_child(ring)
-	ring.global_position = global_position + Vector3(0, 0.1, 0)
-	ring.scale = Vector3.ONE * 0.3
-	var tw := ring.create_tween()
-	tw.set_parallel(true)
-	tw.tween_property(ring, "scale", Vector3(radius, 1.0, radius), time).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
-	tw.tween_property(mat, "albedo_color:a", 0.0, time).set_ease(Tween.EASE_IN)
-	if rise:
-		tw.tween_property(ring, "global_position:y", 1.8, time)
-	tw.chain().tween_callback(ring.queue_free)
-
-
-## Düşmanın üstüne inen yıldırım.
-func _bolt_effect(pos: Vector3) -> void:
-	var bolt := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(0.18, 7.0, 0.18)
-	bolt.mesh = bm
-	var mat := _glow_material(Color(0.85, 0.95, 1.0, 0.95))
-	bolt.material_override = mat
-	get_parent().add_child(bolt)
-	bolt.global_position = pos + Vector3(0, 3.5, 0)
-	var tw := bolt.create_tween()
-	tw.tween_property(mat, "albedo_color:a", 0.0, 0.3)
-	tw.tween_callback(bolt.queue_free)

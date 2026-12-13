@@ -40,6 +40,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			_show_title()
 		elif event.keycode in [KEY_ENTER, KEY_KP_ENTER] and not _start_button.disabled:
 			_start_game()
+		elif event.keycode in [KEY_LEFT, KEY_RIGHT, KEY_A, KEY_D]:
+			# Ok tuşlarıyla sınıflar arasında gezin
+			var order: Array = ClassData.ORDER
+			var i := order.find(_selected)
+			var step := -1 if event.keycode in [KEY_LEFT, KEY_A] else 1
+			_select(order[(i + step + order.size()) % order.size()])
+		elif event.keycode >= KEY_1 and event.keycode <= KEY_4:
+			_select(ClassData.ORDER[event.keycode - KEY_1])
 
 
 # ---------------------------------------------------------------- Giriş ekranı
@@ -88,7 +96,7 @@ func _build_select_screen() -> void:
 	add_child(_select_screen)
 
 	_select_screen.add_child(_label("İlahi yolunu seç", 40, GOLD))
-	_select_screen.add_child(_label("Tanrının Alden'e verdiği güç, seçtiğin yolla şekillenir.", 17, Color(0.8, 0.8, 0.85)))
+	_select_screen.add_child(_label("Tanrının Alden'e verdiği güç, seçtiğin yolla şekillenir.  (A-D veya 1-4 ile seç, Enter ile başla)", 17, Color(0.8, 0.8, 0.85)))
 
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER

@@ -2,7 +2,9 @@ extends CharacterBody3D
 ## Düşman: oyuncuyu kovalar, yaklaşınca uyarı rengiyle hazırlanır ve vurur.
 ## "is_brute" iri, yavaş, dayanıklı ve daha sert vuran bir türdür.
 
-signal died(points: int)
+signal died(points: int, pos: Vector3, brute: bool)
+
+const FX := preload("res://scripts/fx.gd")
 
 enum State { CHASE, WINDUP, RECOVER, STAGGER, DEAD }
 
@@ -17,6 +19,12 @@ var damage := 6.0
 var attack_range := 1.5
 var windup_time := 0.45
 var points := 10
+var is_boss := false
+
+# Yargı Mührü: işaretli düşman fazla hasar alır
+var mark_timer := 0.0
+var mark_amp := 0.0
+var _mark_mesh: MeshInstance3D
 
 var _state := State.CHASE
 var _timer := 0.0
@@ -99,10 +107,27 @@ func _ready() -> void:
 	_hp_bar.visible = false
 	add_child(_hp_bar)
 
+	# Yargı Mührü simgesi: başın üstünde dönen mor halka
+	_mark_mesh = MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = radius * 0.6
+	tm.outer_radius = radius * 0.8
+	tm.rings = 16
+	tm.ring_segments = 4
+	_mark_mesh.mesh = tm
+	_mark_mesh.material_override = FX.glow_material(Color(0.85, 0.6, 1.0, 0.85))
+	_mark_mesh.position.y = h + 0.7
+	_mark_mesh.visible = false
+	add_child(_mark_mesh)
+
 
 func _physics_process(delta: float) -> void:
 	if _state == State.DEAD:
 		return
+	if mark_timer > 0.0:
+		mark_timer -= delta
+		_mark_mesh.rotation.y += delta * 3.0
+		_mark_mesh.visible = mark_timer > 0.0
 	if not is_instance_valid(target):
 		return
 	var to: Vector3 = target.global_position - global_position
@@ -150,10 +175,13 @@ func _strike(dist: float, dir: Vector3) -> void:
 	_timer = 1.0 if not is_brute else 1.2
 
 
-func take_hit(amount: float, from_dir: Vector3) -> void:
+func take_hit(amount: float, from_dir: Vector3, crit := false) -> void:
 	if _state == State.DEAD:
 		return
+	if mark_timer > 0.0:
+		amount *= 1.0 + mark_amp
 	hp -= amount
+	FX.damage_number(get_parent(), global_position, amount, crit, Color(1, 0.75, 1.0) if mark_timer > 0.0 else Color.WHITE)
 	_knock = from_dir * (9.0 if not is_brute else 4.0)
 	_hp_bar.visible = true
 	_hp_bar.scale.x = max(hp / max_hp, 0.0)
@@ -166,6 +194,31 @@ func take_hit(amount: float, from_dir: Vector3) -> void:
 		_state = State.STAGGER
 		_timer = 0.25
 		_visual.scale = Vector3.ONE
+
+
+func hp_ratio() -> float:
+	return clampf(hp / max_hp, 0.0, 1.0)
+
+
+## Düşmanın baktığı yön (yatay).
+func forward() -> Vector3:
+	var r := _visual.rotation.y
+	return Vector3(-sin(r), 0, -cos(r))
+
+
+## Verilen nokta düşmanın arkasında mı? (İlahi Yargıç arkadan vuruşu)
+func is_behind(pos: Vector3) -> bool:
+	var to := pos - global_position
+	to.y = 0
+	if to.length() < 0.01:
+		return false
+	return forward().dot(to.normalized()) < -0.3
+
+
+func apply_mark(amp: float, duration: float) -> void:
+	mark_amp = amp
+	mark_timer = duration
+	_mark_mesh.visible = true
 
 
 ## Guardian Aura: düşmanı oyuncuya doğru çeker ve saldırısını bozup kovalamaya döndürür.
@@ -193,7 +246,8 @@ func _die() -> void:
 	collision_layer = 0
 	collision_mask = 0
 	_hp_bar.visible = false
-	died.emit(points)
+	_mark_mesh.visible = false
+	died.emit(points, global_position, is_brute)
 	var tw := create_tween()
 	tw.set_parallel(true)
 	tw.tween_property(_visual, "scale", Vector3(1.4, 0.05, 1.4), 0.25)
