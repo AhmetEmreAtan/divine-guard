@@ -36,7 +36,6 @@ var _level := 1
 var _xp_draw: Control
 var _panel: Control
 var _panel_rows := []
-var _panel_points: Label
 var _tab := 0
 var _tab_pages: Array = []
 var _tab_btns: Array = []
@@ -45,8 +44,21 @@ var _virtue_cols := []
 var _reset_btn: Button
 var _reset_info: Label
 const TAB_NAMES := ["Nitelikler", "Yetenekler", "Erdemler"]
-const PANEL_W := 860.0
-const PANEL_H := 560.0
+const PANEL_W := 1060.0
+const PANEL_H := 640.0
+const SIDE_W := 270.0
+# Karakter ağacı paleti (modern, koyu cam)
+const UI_BG := Color(0.07, 0.08, 0.105, 0.97)
+const UI_SIDE := Color(0.095, 0.105, 0.14, 1.0)
+const UI_CARD := Color(0.12, 0.13, 0.17, 1.0)
+const UI_LINE := Color(1, 1, 1, 0.08)
+const UI_MUTED := Color(0.62, 0.65, 0.72)
+const UI_TEXT := Color(0.94, 0.95, 0.97)
+var _side_stats := {}
+var _side_points := []
+var _side_level: Label
+var _side_xp: ProgressBar
+var _tab_marks: Array = []
 var _toast_tw: Tween
 var _potion_slot: Dictionary = {}
 var _mount_slot: Dictionary = {}
@@ -81,7 +93,7 @@ func _ready() -> void:
 	_build_action_bar(root)
 	_build_item_bar(root)
 
-	_help = _label("WASD hareket · Fare nişan · Sol tık kombo · Sağ tık ağır saldırı · Boşluk atılma · Shift C X Z yetenekler · 1 iksir · E Ocak · V binek · T karakter ağacı · L +1 seviye (test) · Esc menü", 13, TEXT)
+	_help = _label("WASD hareket · Fare nişan · Sol tık kombo · Sağ tık ağır saldırı · Boşluk zıplama · Ctrl/Q atılma · Shift C X Z yetenekler · 1 iksir · E Ocak · V binek · T karakter ağacı · L +1 seviye (test) · Esc menü", 13, TEXT)
 	_help.position = Vector2(16, 10)
 	_help.modulate.a = 0.8
 	root.add_child(_help)
@@ -297,7 +309,7 @@ func _slot_defs() -> Array:
 	for i in order.size():
 		var d: Dictionary = SkillData.SKILLS[order[i]]
 		defs.append({"kind": d["icon"], "key": SkillData.KEYS[i], "name": d["name"], "id": order[i], "unlock": SkillData.UNLOCK[i]})
-	defs.append({"kind": "dash", "key": "Boşluk", "name": "Atılma", "id": "dash"})
+	defs.append({"kind": "dash", "key": "Ctrl", "name": "Atılma", "id": "dash"})
 	return defs
 
 
@@ -639,6 +651,70 @@ func _flash_center(text: String, hold: float) -> void:
 
 # ---------------------------------------------------------------- Karakter ağacı (T)
 # Üç sekme: Nitelikler (her seviye 3 puan), Yetenekler (her seviye 1 puan), Erdemler (her 2 seviyede 1 puan).
+# Görünüm: koyu cam kart, solda karakter özeti, sağda sekmeler.
+
+func _flat(bg: Color, radius := 12, border := Color(0, 0, 0, 0), bw := 0) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.set_corner_radius_all(radius)
+	if bw > 0:
+		sb.border_color = border
+		sb.set_border_width_all(bw)
+	sb.anti_aliasing = true
+	return sb
+
+
+func _style_btn(b: Button, bg: Color, fg: Color, radius := 10, size := 15) -> void:
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_stylebox_override("normal", _flat(bg, radius))
+	b.add_theme_stylebox_override("hover", _flat(bg.lightened(0.15), radius))
+	b.add_theme_stylebox_override("pressed", _flat(bg.darkened(0.15), radius))
+	b.add_theme_stylebox_override("disabled", _flat(Color(1, 1, 1, 0.05), radius))
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		b.add_theme_color_override(k, fg)
+	b.add_theme_color_override("font_disabled_color", Color(UI_MUTED, 0.5))
+	b.add_theme_font_size_override("font_size", size)
+
+
+func _txt(text: String, size: int, color: Color, align := HORIZONTAL_ALIGNMENT_LEFT) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.horizontal_alignment = align
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", color)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
+
+
+func _place(parent: Control, c: Control, pos: Vector2, sz: Vector2) -> Control:
+	if c is Label and c.autowrap_mode == TextServer.AUTOWRAP_OFF and sz.y > 30:
+		c.autowrap_mode = TextServer.AUTOWRAP_WORD
+	c.position = pos
+	c.size = sz
+	parent.add_child(c)
+	return c
+
+
+func _bar(value: float, maxv: float, col: Color, h := 6) -> ProgressBar:
+	var b := ProgressBar.new()
+	b.show_percentage = false
+	b.max_value = maxv
+	b.value = value
+	b.add_theme_stylebox_override("background", _flat(Color(1, 1, 1, 0.07), h / 2))
+	b.add_theme_stylebox_override("fill", _flat(col, h / 2))
+	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return b
+
+
+func _card(parent: Control, pos: Vector2, sz: Vector2, bg := UI_CARD, radius := 14) -> Panel:
+	var c := Panel.new()
+	c.add_theme_stylebox_override("panel", _flat(bg, radius, UI_LINE, 1))
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_place(parent, c, pos, sz)
+	return c
+
 
 func _build_skill_panel(_root: Control) -> void:
 	# Kendi katmanında: köy adı, uyarılar ve diğer arayüz yazıları panelin üstüne binmesin
@@ -652,178 +728,231 @@ func _build_skill_panel(_root: Control) -> void:
 	_panel.process_mode = Node.PROCESS_MODE_ALWAYS
 	layer.add_child(_panel)
 	var dim := ColorRect.new()
-	dim.color = Color(0, 0, 0, 0.6)
+	dim.color = Color(0.02, 0.03, 0.05, 0.72)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_panel.add_child(dim)
 
-	var frame := Control.new()
-	frame.set_script(OrnateFrame)
-	frame.gem_color = _accent
-	frame.set_anchors_preset(Control.PRESET_CENTER)
+	# Ekrana sığması için ölçeklenen kök
+	var holder := Control.new()
+	holder.set_anchors_preset(Control.PRESET_CENTER)
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_panel.add_child(holder)
+	var vp := get_viewport().get_visible_rect().size if get_viewport() else Vector2(1280, 720)
+	var sc := minf(1.0, minf((vp.x - 40) / PANEL_W, (vp.y - 40) / PANEL_H))
+	holder.scale = Vector2(sc, sc)
+
+	var frame := Panel.new()
+	var fs := _flat(UI_BG, 20, Color(1, 1, 1, 0.1), 1)
+	fs.shadow_color = Color(0, 0, 0, 0.55)
+	fs.shadow_size = 28
+	frame.add_theme_stylebox_override("panel", fs)
 	frame.size = Vector2(PANEL_W, PANEL_H)
 	frame.position = -frame.size / 2
-	_panel.add_child(frame)
+	holder.add_child(frame)
 
-	var cls: Dictionary = ClassData.CLASSES.get(GameState.selected_class, {})
-	var title := _label("Alden · %s" % cls.get("name", ""), 24, GOLD)
-	title.position = Vector2(0, 18)
-	title.size = Vector2(PANEL_W, 30)
-	frame.add_child(title)
-	_panel_points = _label("", 15, TEXT)
-	_panel_points.position = Vector2(0, 50)
-	_panel_points.size = Vector2(PANEL_W, 22)
-	frame.add_child(_panel_points)
+	_build_sidebar(frame)
 
+	# Sekmeler (alt çizgili)
+	var x0 := SIDE_W + 28
 	for i in TAB_NAMES.size():
 		var b := Button.new()
 		b.text = TAB_NAMES[i]
-		b.toggle_mode = true
-		b.focus_mode = Control.FOCUS_NONE
-		b.size = Vector2(190, 34)
-		b.position = Vector2(PANEL_W / 2 - 300 + i * 205, 80)
-		b.add_theme_font_size_override("font_size", 17)
+		b.flat = true
+		_style_btn(b, Color(0, 0, 0, 0), UI_TEXT, 8, 17)
+		b.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+		b.add_theme_stylebox_override("hover", _flat(Color(1, 1, 1, 0.04), 8))
+		b.add_theme_stylebox_override("pressed", StyleBoxEmpty.new())
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		_place(frame, b, Vector2(x0 + i * 170, 22), Vector2(160, 40))
 		b.pressed.connect(_set_tab.bind(i))
-		frame.add_child(b)
 		_tab_btns.append(b)
+		var mark := ColorRect.new()
+		mark.color = _accent
+		mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_place(frame, mark, Vector2(x0 + i * 170 + 8, 62), Vector2(60, 3))
+		_tab_marks.append(mark)
 		var page := Control.new()
-		page.position = Vector2(0, 124)
-		page.size = Vector2(PANEL_W, 380)
 		page.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		frame.add_child(page)
+		_place(frame, page, Vector2(x0, 84), Vector2(PANEL_W - x0 - 28, PANEL_H - 84 - 52))
 		_tab_pages.append(page)
+	var sep := ColorRect.new()
+	sep.color = UI_LINE
+	_place(frame, sep, Vector2(x0, 65), Vector2(PANEL_W - x0 - 28, 1))
+	var close := _txt("T / Esc  kapat", 13, UI_MUTED, HORIZONTAL_ALIGNMENT_RIGHT)
+	_place(frame, close, Vector2(PANEL_W - 228, 30), Vector2(200, 24))
 
 	_build_attr_page(_tab_pages[0])
 	_build_skills_page(_tab_pages[1])
 	_build_virtue_page(_tab_pages[2])
 
-	var hint := _label("Tab sekme değiştir · Tıkla veya 1-4 ile puan harca · T / Esc kapat", 13, Color(TEXT, 0.7))
-	hint.position = Vector2(30, PANEL_H - 40)
-	hint.size = Vector2(500, 20)
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	frame.add_child(hint)
-	_reset_btn = Button.new()
-	_reset_btn.text = "Sıfırla"
-	_reset_btn.focus_mode = Control.FOCUS_NONE
-	_reset_btn.size = Vector2(100, 30)
-	_reset_btn.position = Vector2(PANEL_W - 130, PANEL_H - 46)
-	_reset_btn.pressed.connect(_reset_tree)
-	frame.add_child(_reset_btn)
-	_reset_info = _label("", 12, Color(TEXT, 0.75))
-	_reset_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_reset_info.position = Vector2(PANEL_W - 540, PANEL_H - 42)
-	_reset_info.size = Vector2(400, 20)
-	frame.add_child(_reset_info)
+	var hint := _txt("Tab  sekme değiştir      1-4  puan harca      Tıklayarak da harcayabilirsin", 13, UI_MUTED)
+	_place(frame, hint, Vector2(x0, PANEL_H - 42), Vector2(600, 24))
 	_set_tab(0)
 
 
-func _row_widgets(page: Control, y: float, icon: String, key: int, title: String, on_press: Callable) -> Dictionary:
+func _build_sidebar(frame: Control) -> void:
+	var side := Panel.new()
+	var ss := _flat(UI_SIDE, 20)
+	ss.corner_radius_top_right = 0
+	ss.corner_radius_bottom_right = 0
+	side.add_theme_stylebox_override("panel", ss)
+	side.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_place(frame, side, Vector2.ZERO, Vector2(SIDE_W, PANEL_H))
+	var cls: Dictionary = ClassData.CLASSES.get(GameState.selected_class, {})
+	_place(side, _txt("KARAKTER", 12, UI_MUTED), Vector2(26, 24), Vector2(200, 18))
+	_place(side, _txt("Alden", 30, UI_TEXT), Vector2(26, 44), Vector2(220, 40))
+	_place(side, _txt(cls.get("name", ""), 16, _accent), Vector2(26, 84), Vector2(220, 24))
+	_side_level = _txt("", 14, UI_TEXT)
+	_place(side, _side_level, Vector2(26, 118), Vector2(220, 20))
+	_side_xp = _bar(0, 1, _accent, 6)
+	_place(side, _side_xp, Vector2(26, 142), Vector2(SIDE_W - 52, 6))
+
+	_place(side, _txt("DEĞERLER", 12, UI_MUTED), Vector2(26, 172), Vector2(200, 18))
+	var rows := [["hp", "Can"], ["dmg", "Hasar"], ["crit", "Kritik şansı"], ["speed", "Koşu hızı"], ["cd", "Yetenek bekleme"]]
+	for i in rows.size():
+		var y := 198 + i * 30
+		_place(side, _txt(rows[i][1], 14, UI_MUTED), Vector2(26, y), Vector2(140, 24))
+		var v := _txt("", 15, UI_TEXT, HORIZONTAL_ALIGNMENT_RIGHT)
+		_place(side, v, Vector2(140, y), Vector2(SIDE_W - 166, 24))
+		_side_stats[rows[i][0]] = v
+
+	_place(side, _txt("PUANLAR", 12, UI_MUTED), Vector2(26, 364), Vector2(200, 18))
+	var names := ["Nitelik", "Yetenek", "Erdem"]
+	for i in 3:
+		var chip := _card(side, Vector2(26, 390 + i * 46), Vector2(SIDE_W - 52, 38), Color(1, 1, 1, 0.04), 10)
+		_place(chip, _txt(names[i], 14, UI_TEXT), Vector2(14, 7), Vector2(120, 24))
+		var n := _txt("0", 17, _accent, HORIZONTAL_ALIGNMENT_RIGHT)
+		_place(chip, n, Vector2(SIDE_W - 52 - 74, 7), Vector2(60, 24))
+		_side_points.append({"chip": chip, "n": n})
+
+	_reset_btn = Button.new()
+	_reset_btn.text = "Puanları sıfırla"
+	_style_btn(_reset_btn, Color(1, 1, 1, 0.07), UI_TEXT, 10, 14)
+	_place(side, _reset_btn, Vector2(26, PANEL_H - 92), Vector2(SIDE_W - 52, 38))
+	_reset_btn.pressed.connect(_reset_tree)
+	_reset_info = _txt("", 12, UI_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	_place(side, _reset_info, Vector2(16, PANEL_H - 48), Vector2(SIDE_W - 32, 34))
+
+
+func _plus_btn(parent: Control, pos: Vector2, key: int, on_press: Callable) -> Button:
+	var b := Button.new()
+	b.text = "+"
+	_style_btn(b, _accent, Color(0.08, 0.08, 0.1), 22, 24)
+	_place(parent, b, pos, Vector2(44, 44))
+	b.pressed.connect(on_press)
+	var k := _txt(str(key), 11, UI_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	_place(parent, k, pos + Vector2(0, 46), Vector2(44, 16))
+	return b
+
+
+func _icon(parent: Control, kind: String, pos: Vector2, sz: float) -> Control:
 	var ic := Control.new()
 	ic.set_script(SkillIcon)
-	ic.kind = icon
+	ic.kind = kind
 	ic.accent = _accent
-	ic.position = Vector2(40, y)
-	ic.size = Vector2(60, 60)
-	page.add_child(ic)
-	var name := _label("[%d] %s" % [key, title], 18, GOLD)
-	name.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	name.position = Vector2(118, y)
-	name.size = Vector2(560, 24)
-	page.add_child(name)
-	var info := _label("", 13, TEXT)
-	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	info.vertical_alignment = VERTICAL_ALIGNMENT_TOP
-	info.autowrap_mode = TextServer.AUTOWRAP_WORD
-	info.position = Vector2(118, y + 26)
-	info.size = Vector2(580, 40)
-	page.add_child(info)
-	var btn := Button.new()
-	btn.text = "+"
-	btn.position = Vector2(PANEL_W - 130, y + 12)
-	btn.size = Vector2(80, 36)
-	btn.focus_mode = Control.FOCUS_NONE
-	btn.add_theme_font_size_override("font_size", 20)
-	btn.pressed.connect(on_press)
-	page.add_child(btn)
-	return {"icon": ic, "name": name, "info": info, "btn": btn}
+	_place(parent, ic, pos, Vector2(sz, sz))
+	return ic
 
 
 func _build_attr_page(page: Control) -> void:
+	var gap := 18.0
+	var cw := (page.size.x - gap) / 2
+	var ch := (page.size.y - gap) / 2
 	for i in TreeData.ATTR_ORDER.size():
 		var id: String = TreeData.ATTR_ORDER[i]
 		var d: Dictionary = TreeData.ATTRS[id]
-		var r := _row_widgets(page, 8 + i * 90, d["icon"], i + 1, d["name"], _spend_attr.bind(id))
-		r["id"] = id
-		_attr_rows.append(r)
+		var card := _card(page, Vector2((i % 2) * (cw + gap), (i / 2) * (ch + gap)), Vector2(cw, ch))
+		var ic := _icon(card, d["icon"], Vector2(20, 20), 52)
+		_place(card, _txt(d["name"], 19, UI_TEXT), Vector2(86, 20), Vector2(200, 28))
+		_place(card, _txt(d["desc"], 13, UI_MUTED), Vector2(86, 58), Vector2(cw - 106, 40))
+		var val := _txt("0", 34, _accent, HORIZONTAL_ALIGNMENT_RIGHT)
+		_place(card, val, Vector2(cw - 120, 14), Vector2(100, 44))
+		var bar := _bar(0, TreeData.ATTR_MAX, _accent, 6)
+		_place(card, bar, Vector2(20, ch - 96), Vector2(cw - 40, 6))
+		var eff := _txt("", 14, UI_TEXT)
+		_place(card, eff, Vector2(20, ch - 74), Vector2(cw - 100, 22))
+		var nxt := _txt("", 13, UI_MUTED)
+		_place(card, nxt, Vector2(20, ch - 50), Vector2(cw - 100, 22))
+		var btn := _plus_btn(card, Vector2(cw - 64, ch - 78), i + 1, _spend_attr.bind(id))
+		_attr_rows.append({"id": id, "val": val, "bar": bar, "eff": eff, "next": nxt, "btn": btn, "icon": ic})
 
 
 func _build_skills_page(page: Control) -> void:
 	var order := SkillData.order_for(GameState.selected_class)
+	var gap := 12.0
+	var ch := (page.size.y - gap * 3) / 4
 	for i in order.size():
 		var id: String = order[i]
 		var d: Dictionary = SkillData.SKILLS[id]
-		var r := _row_widgets(page, 8 + i * 90, d["icon"], i + 1, "%s  (%s)" % [d["name"], SkillData.KEYS[i]], _spend.bind(id))
-		r["id"] = id
-		r["unlock"] = SkillData.UNLOCK[i]
-		_panel_rows.append(r)
+		var card := _card(page, Vector2(0, i * (ch + gap)), Vector2(page.size.x, ch))
+		var ic := _icon(card, d["icon"], Vector2(16, (ch - 56) / 2), 56)
+		_place(card, _txt(d["name"], 18, UI_TEXT), Vector2(88, 12), Vector2(260, 26))
+		var name_w: float = ThemeDB.fallback_font.get_string_size(d["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+		var key := _card(card, Vector2(88 + 12 + name_w, 15), Vector2(46, 22), Color(1, 1, 1, 0.07), 6)
+		_place(key, _txt(SkillData.KEYS[i], 12, UI_MUTED, HORIZONTAL_ALIGNMENT_CENTER), Vector2.ZERO, Vector2(46, 22))
+		var pips := []
+		for k in SkillData.MAX_LEVEL:
+			var pip := Panel.new()
+			pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_place(card, pip, Vector2(page.size.x - 250 + k * 26, 20), Vector2(20, 8))
+			pips.append(pip)
+		var cur := _txt("", 13, UI_TEXT)
+		_place(card, cur, Vector2(88, 42), Vector2(page.size.x - 200, 22))
+		var nxt := _txt("", 13, UI_MUTED)
+		_place(card, nxt, Vector2(88, 64), Vector2(page.size.x - 200, 22))
+		var btn := _plus_btn(card, Vector2(page.size.x - 64, (ch - 60) / 2), i + 1, _spend.bind(id))
+		_panel_rows.append({"id": id, "icon": ic, "pips": pips, "cur": cur, "next": nxt, "btn": btn, "unlock": SkillData.UNLOCK[i]})
 
 
 func _build_virtue_page(page: Control) -> void:
-	var col_w := 190.0
 	var gap := 14.0
-	var x0 := (PANEL_W - (col_w * 4 + gap * 3)) / 2
+	var cw := (page.size.x - gap * 3) / 4
 	for i in TreeData.VIRTUE_ORDER.size():
 		var b: String = TreeData.VIRTUE_ORDER[i]
 		var v: Dictionary = TreeData.VIRTUES[b]
-		var x := x0 + i * (col_w + gap)
-		var head := _label("%s" % v["name"], 19, v["color"])
-		head.position = Vector2(x, 0)
-		head.size = Vector2(col_w, 24)
-		page.add_child(head)
-		var boxes := []
+		var col: Color = v["color"]
+		var x := i * (cw + gap)
+		var dot := Panel.new()
+		dot.add_theme_stylebox_override("panel", _flat(col, 6))
+		_place(page, dot, Vector2(x + 2, 10), Vector2(12, 12))
+		_place(page, _txt(v["name"], 18, UI_TEXT), Vector2(x + 22, 2), Vector2(cw - 70, 28))
+		var cnt := _txt("0/3", 14, UI_MUTED, HORIZONTAL_ALIGNMENT_RIGHT)
+		_place(page, cnt, Vector2(x + cw - 60, 4), Vector2(58, 24))
+		var nodes := []
+		var nh := 104.0
 		for r in 3:
-			var y := 32 + r * 96
+			var y := 42 + r * (nh + 22)
 			if r > 0:
 				var line := ColorRect.new()
-				line.position = Vector2(x + col_w / 2 - 2, y - 14)
-				line.size = Vector2(4, 14)
-				line.color = Color(v["color"], 0.5)
-				page.add_child(line)
+				line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				_place(page, line, Vector2(x + cw / 2 - 1, y - 22), Vector2(2, 22))
+				nodes[r - 1]["line_after"] = line
 			var box := Panel.new()
-			box.position = Vector2(x, y)
-			box.size = Vector2(col_w, 82)
 			box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			page.add_child(box)
+			_place(page, box, Vector2(x, y), Vector2(cw, nh))
 			var n: Dictionary = v["nodes"][r]
-			var nl := _label(n["name"], 15, GOLD)
-			nl.position = Vector2(6, 4)
-			nl.size = Vector2(col_w - 12, 20)
-			box.add_child(nl)
-			var dl := _label(n["desc"], 12, TEXT)
-			dl.autowrap_mode = TextServer.AUTOWRAP_WORD
-			dl.position = Vector2(8, 26)
-			dl.size = Vector2(col_w - 16, 52)
+			var nl := _txt(n["name"], 15, UI_TEXT)
+			_place(box, nl, Vector2(14, 8), Vector2(cw - 70, 24))
+			var tag := _card(box, Vector2(cw - 54, 10), Vector2(42, 20), Color(1, 1, 1, 0.07), 10)
+			_place(tag, _txt("Sv %d" % TreeData.TIER_LEVEL[r], 11, UI_MUTED, HORIZONTAL_ALIGNMENT_CENTER), Vector2.ZERO, Vector2(42, 20))
+			var dl := _txt(n["desc"], 12, UI_MUTED)
 			dl.vertical_alignment = VERTICAL_ALIGNMENT_TOP
-			box.add_child(dl)
-			var tier := _label("Sv %d" % TreeData.TIER_LEVEL[r], 11, Color(TEXT, 0.6))
-			tier.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-			tier.position = Vector2(col_w - 56, 5)
-			tier.size = Vector2(50, 16)
-			box.add_child(tier)
-			boxes.append({"box": box, "name": nl, "desc": dl})
+			_place(box, dl, Vector2(14, 36), Vector2(cw - 26, nh - 42))
+			nodes.append({"box": box, "name": nl, "desc": dl})
 		var btn := Button.new()
-		btn.position = Vector2(x + 20, 326)
-		btn.size = Vector2(col_w - 40, 34)
-		btn.focus_mode = Control.FOCUS_NONE
+		_place(page, btn, Vector2(x, page.size.y - 46), Vector2(cw, 42))
 		btn.pressed.connect(_spend_virtue.bind(b))
-		page.add_child(btn)
-		_virtue_cols.append({"id": b, "boxes": boxes, "btn": btn, "key": i + 1})
+		_virtue_cols.append({"id": b, "nodes": nodes, "btn": btn, "key": i + 1, "count": cnt})
 
 
 func _set_tab(i: int) -> void:
 	_tab = i
 	for k in _tab_pages.size():
 		_tab_pages[k].visible = k == i
-		_tab_btns[k].button_pressed = k == i
+		_tab_marks[k].visible = k == i
+		var c := UI_TEXT if k == i else UI_MUTED
+		for key in ["font_color", "font_hover_color", "font_pressed_color"]:
+			_tab_btns[k].add_theme_color_override(key, c)
 	_refresh_panel()
 
 
@@ -918,48 +1047,51 @@ static func _attr_effect(id: String, pts: int) -> String:
 	return ""
 
 
-func _box_style(bg: Color, border: Color, width: int) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(width)
-	sb.set_corner_radius_all(6)
-	return sb
-
-
 func _refresh_panel() -> void:
 	if player == null:
 		return
-	_panel_points.text = "Seviye %d   ·   Nitelik puanı %d   ·   Yetenek puanı %d   ·   Erdem puanı %d" % [
-		player.level, player.attr_points(), player.skill_points, player.virtue_points()]
+	var pts := [player.attr_points(), player.skill_points, player.virtue_points()]
 	for i in _tab_btns.size():
-		var n: int = [player.attr_points(), player.skill_points, player.virtue_points()][i]
-		_tab_btns[i].text = TAB_NAMES[i] + (" (%d)" % n if n > 0 else "")
+		_tab_btns[i].text = TAB_NAMES[i] + ("  •%d" % pts[i] if pts[i] > 0 else "")
+	# Kenar çubuğu
+	_side_level.text = "Seviye %d" % player.level + ("   ·   %d / %d XP" % [_xp, _xp_need] if player.level < AttackData.MAX_CHAR_LEVEL else "   ·   en yüksek")
+	_side_xp.max_value = maxf(_xp_need, 1)
+	_side_xp.value = _xp
+	_side_stats["hp"].text = "%d" % int(player.max_health)
+	_side_stats["dmg"].text = "%%%d" % int(round(player.damage_mult() * 100))
+	_side_stats["crit"].text = "%%%d" % int(round(player.base_crit * 100))
+	_side_stats["speed"].text = "%.1f m/sn" % player.move_speed
+	_side_stats["cd"].text = "%%%d" % int(round(player.cooldown_mult() * 100))
+	for i in 3:
+		var on: bool = pts[i] > 0
+		_side_points[i]["n"].text = str(pts[i])
+		_side_points[i]["n"].add_theme_color_override("font_color", _accent if on else UI_MUTED)
+		_side_points[i]["chip"].add_theme_stylebox_override("panel", _flat(Color(_accent, 0.12) if on else Color(1, 1, 1, 0.04), 10, Color(_accent, 0.5) if on else UI_LINE, 1))
 
 	for r in _attr_rows:
 		var id: String = r["id"]
-		var pts: int = player.attrs[id]
-		r["name"].text = "[%d] %s   %d" % [TreeData.ATTR_ORDER.find(id) + 1, TreeData.ATTRS[id]["name"], pts]
-		var t := "%s. Şu an: %s" % [TreeData.ATTRS[id]["desc"], _attr_effect(id, pts) if pts > 0 else "etkisi yok"]
-		t += "\nSonraki puan: %s" % _attr_effect(id, 1)
-		r["info"].text = t
-		r["btn"].disabled = player.attr_points() <= 0 or pts >= TreeData.ATTR_MAX
+		var n: int = player.attrs[id]
+		r["val"].text = str(n)
+		r["bar"].value = n
+		r["eff"].text = "Şu an: " + (_attr_effect(id, n) if n > 0 else "etkisi yok")
+		r["next"].text = "Her puan: " + _attr_effect(id, 1)
+		r["btn"].disabled = player.attr_points() <= 0 or n >= TreeData.ATTR_MAX
 
 	for r in _panel_rows:
 		var id: String = r["id"]
 		var lv: int = player.skill_levels[id]
 		var levels: Array = SkillData.SKILLS[id]["levels"]
-		var desc: String = SkillData.SKILLS[id]["desc"]
 		r["icon"].locked = lv <= 0
 		r["icon"].queue_redraw()
+		for k in r["pips"].size():
+			r["pips"][k].add_theme_stylebox_override("panel", _flat(_accent if k < lv else Color(1, 1, 1, 0.1), 4))
 		if lv <= 0:
-			r["info"].text = "%s\nKarakter seviyesi %d'de açılır." % [desc, r["unlock"]]
+			r["cur"].text = SkillData.SKILLS[id]["desc"]
+			r["next"].text = "Karakter seviyesi %d'de açılır" % r["unlock"]
 			r["btn"].disabled = true
 		else:
-			var t := "Sv %d/%d: %s" % [lv, SkillData.MAX_LEVEL, _fmt_stats(levels[lv - 1])]
-			if lv < SkillData.MAX_LEVEL:
-				t += "\nSv %d: %s" % [lv + 1, _fmt_stats(levels[lv])]
-			r["info"].text = t
+			r["cur"].text = "Sv %d:  %s" % [lv, _fmt_stats(levels[lv - 1])]
+			r["next"].text = ("Sv %d:  %s" % [lv + 1, _fmt_stats(levels[lv])]) if lv < SkillData.MAX_LEVEL else "En yüksek seviye"
 			r["btn"].disabled = player.skill_points <= 0 or lv >= SkillData.MAX_LEVEL
 
 	for c in _virtue_cols:
@@ -967,26 +1099,35 @@ func _refresh_panel() -> void:
 		var col: Color = TreeData.VIRTUES[b]["color"]
 		var taken: int = player.virtues[b]
 		var block: String = player.virtue_block(b)
+		c["count"].text = "%d/3" % taken
 		for r in 3:
-			var bx: Dictionary = c["boxes"][r]
+			var nd: Dictionary = c["nodes"][r]
 			if r < taken:
-				bx["box"].add_theme_stylebox_override("panel", _box_style(Color(col, 0.3), col, 2))
-				bx["box"].modulate = Color.WHITE
+				nd["box"].add_theme_stylebox_override("panel", _flat(Color(col, 0.16), 14, col, 2))
+				nd["box"].modulate = Color.WHITE
+				nd["desc"].add_theme_color_override("font_color", UI_TEXT)
 			elif r == taken and block == "":
-				bx["box"].add_theme_stylebox_override("panel", _box_style(Color(0.08, 0.07, 0.06, 0.9), Color(GOLD, 0.95), 2))
-				bx["box"].modulate = Color.WHITE
+				nd["box"].add_theme_stylebox_override("panel", _flat(UI_CARD, 14, Color(1, 1, 1, 0.55), 1))
+				nd["box"].modulate = Color.WHITE
+				nd["desc"].add_theme_color_override("font_color", UI_MUTED)
 			else:
-				bx["box"].add_theme_stylebox_override("panel", _box_style(Color(0.05, 0.05, 0.05, 0.85), Color(col, 0.25), 1))
-				bx["box"].modulate = Color(1, 1, 1, 0.55)
+				nd["box"].add_theme_stylebox_override("panel", _flat(UI_CARD, 14, UI_LINE, 1))
+				nd["box"].modulate = Color(1, 1, 1, 0.45)
+				nd["desc"].add_theme_color_override("font_color", UI_MUTED)
+			if nd.has("line_after"):
+				nd["line_after"].color = col if r < taken - 1 else Color(1, 1, 1, 0.12)
 		var btn: Button = c["btn"]
 		btn.disabled = block != ""
+		_style_btn(btn, col, Color(0.08, 0.08, 0.1), 12, 15)
 		if taken >= 3:
 			btn.text = "Tamamlandı"
 		elif block == "":
-			btn.text = "[%d] Al" % c["key"]
+			btn.text = "Al   [%d]" % c["key"]
+		elif block == "puan yok":
+			btn.text = "Erdem puanı yok"
 		else:
-			btn.text = block
+			btn.text = "%s'de açılır" % block
 
 	var cost: int = player.reset_cost()
 	_reset_btn.disabled = not player.near_hearth or player.ash < cost
-	_reset_info.text = ("Tüm puanları geri al: %d Kül özü" % cost) + ("" if player.near_hearth else " (yalnızca Ocak'ta)")
+	_reset_info.text = ("%d Kül özü" % cost) + ("" if player.near_hearth else "  ·  yalnızca Ocak'ta")

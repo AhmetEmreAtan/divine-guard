@@ -34,7 +34,10 @@ func shake(amount: float) -> void:
 func _process(delta: float) -> void:
 	if not is_instance_valid(target):
 		return
-	var desired := target.global_position + offset
+	var tp := target.global_position
+	if "cam_y" in target:
+		tp.y = target.cam_y  # zıplarken kamera sallanmasın: yalnızca basılan zeminin yüksekliğini izle
+	var desired := tp + offset
 	global_position = global_position.lerp(desired, 1.0 - exp(-follow_speed * delta))
 	look_at(global_position - offset, Vector3.UP)
 	if _shake > 0.0:

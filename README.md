@@ -19,7 +19,8 @@ Oyun bir giriş ekranıyla açılır. Kayıt varsa **Devam et** (Enter) en üstt
 | Fare | Nişan (karakter imlece döner) |
 | Sol tık / J | 3'lü kombo (sınıfa göre kılıç, ışık kıvılcımı, ok, hançer) |
 | Sağ tık / U | Ağır saldırı (sert vuruş, yüklü küre, gerilmiş ok, saplama) |
-| Boşluk / K | Atılma (kısa süre hasar almazsın) |
+| Boşluk | Zıpla (kayalara, basamaklara, çatılara çık; parkur) |
+| Ctrl / Q / K | Atılma (kısa süre hasar almazsın; havada bir kez). Tarayıcıda Ctrl+W sekmeyi kapatır, webde Q önerilir |
 | Shift, C, X, Z | Sınıfın 4 yeteneği (karakter seviyesi 1, 3, 6, 10'da açılır) |
 | 1 | Can iksiri (Ocak'ta dolar) |
 | E | Ocak'ta: kristal parçasını sun / iksirleri doldur. Köylülerle konuş |

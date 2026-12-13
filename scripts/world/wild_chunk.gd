@@ -6,6 +6,7 @@ extends RefCounted
 
 const MK := preload("res://scripts/world/mesh_kit.gd")
 const WM := preload("res://scripts/world/world_map.gd")
+const WF := preload("res://scripts/world/wild_features.gd")
 const GRID := 48
 
 static var mist_material: ShaderMaterial
@@ -98,9 +99,16 @@ static func build_wild(coord: Vector2i, level: int) -> Node3D:
 	var center := WM.chunk_center(coord)
 	var half := WM.CHUNK_SIZE / 2.0
 	var green_r := 0.0 if level <= 1 else WM.fog_clear_radius(level) * 0.8
+	var occ: Array = []  # dolu daireler (x, z, yarıçap): yapılar üst üste binmesin
+	var rewards: Array = []
+
+	# Büyük yapılar (tırmanılan tepeler, kuleler, harabeler) ve sık süs: wild_features.gd
+	WF.populate(root, rng, coord, level, occ, rewards)
+
 	if WM.biome_at(Vector2(center.x, center.z)) == "fisiltili_orman":
-		_forest_fill(root, rng, center, half)
+		_forest_fill(root, rng, center, half, occ)
 		MK.bake(root)
+		WF.spawn_rewards(root, coord, rewards, rng)
 		add_mist(root, rng, coord, level)
 		return root
 
@@ -112,8 +120,9 @@ static func build_wild(coord: Vector2i, level: int) -> Node3D:
 		var fc := Vector2(center.x + rng.randf_range(-half + 8, half - 8), center.z + rng.randf_range(-half + 8, half - 8))
 		var fw := rng.randf_range(8, 14)
 		var fd := rng.randf_range(6, 11)
-		if not _free_spot(fc, fw * 0.5 + 2.0):
+		if not _free_spot(fc, fw * 0.5 + 2.0) or not WF.is_free(fc, fw * 0.6, occ):
 			continue
+		occ.append(Vector3(fc.x, fc.y, fw * 0.6))
 		var alive := fc.distance_to(WM.HEARTH_POS) < green_r
 		for i in int(fw * fd * 1.6):
 			var p := fc + Vector2(rng.randf_range(-fw / 2, fw / 2), rng.randf_range(-fd / 2, fd / 2))
@@ -143,25 +152,33 @@ static func build_wild(coord: Vector2i, level: int) -> Node3D:
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(mmi)
 
-	# Ölü ağaçlar (ışık ulaşınca yeniden yeşerir)
-	for i in rng.randi_range(6, 12):
+	# Ölü ağaçlar (ışık ulaşınca yeniden yeşerir): tek tük ve koru halinde
+	for i in rng.randi_range(6, 10):
 		var p := Vector2(center.x + rng.randf_range(-half, half), center.z + rng.randf_range(-half, half))
-		if _free_spot(p):
+		if _free_spot(p) and WF.is_free(p, 0.8, occ):
 			_tree(root, rng, Vector3(p.x, 0, p.y), p.distance_to(WM.HEARTH_POS) < green_r * 0.9)
+	for g in rng.randi_range(1, 3):
+		var gc := Vector2(center.x + rng.randf_range(-half + 6, half - 6), center.z + rng.randf_range(-half + 6, half - 6))
+		for i in rng.randi_range(6, 12):
+			var p := gc + Vector2(rng.randfn(0, 3.5), rng.randfn(0, 3.5))
+			if absf(p.x - center.x) < half and absf(p.y - center.z) < half and _free_spot(p) and WF.is_free(p, 1.0, occ):
+				occ.append(Vector3(p.x, p.y, 1.0))
+				_tree(root, rng, Vector3(p.x, 0, p.y), p.distance_to(WM.HEARTH_POS) < green_r * 0.9)
 
 	# Kayalar
-	for i in rng.randi_range(6, 12):
+	for i in rng.randi_range(8, 14):
 		var p := Vector2(center.x + rng.randf_range(-half, half), center.z + rng.randf_range(-half, half))
-		if _free_spot(p, 2.0):
+		if _free_spot(p, 2.0) and WF.is_free(p, 1.2, occ):
 			_rock(root, rng, Vector3(p.x, 0, p.y))
 
 	# Terk edilmiş çiftlik evi
 	if rng.randf() < 0.45:
 		var p := Vector2(center.x + rng.randf_range(-half + 10, half - 10), center.z + rng.randf_range(-half + 10, half - 10))
-		if _free_spot(p, 6.0):
+		if _free_spot(p, 6.0) and WF.is_free(p, 5.0, occ):
 			_ruined_farmhouse(root, rng, Vector3(p.x, 0, p.y))
 
 	MK.bake(root)
+	WF.spawn_rewards(root, coord, rewards, rng)
 	add_mist(root, rng, coord, level)
 	return root
 
@@ -245,7 +262,7 @@ static func _rock(root: Node3D, rng: RandomNumberGenerator, pos: Vector3) -> voi
 		Vector3(rng.randf_range(-20, 20), rng.randf() * 360.0, rng.randf_range(-20, 20)),
 		Vector3(s * rng.randf_range(0.9, 1.4), s * rng.randf_range(0.5, 0.8), s))
 	if s > 0.8:
-		MK.solid_round(root, pos, s * 0.9, 1.2)
+		MK.solid_round(root, pos, s * 0.9, s * 0.85)  # üstüne basılabilir: görünen tepeyle aynı yükseklik
 
 
 static func _fence_rect(root: Node3D, rng: RandomNumberGenerator, c: Vector2, w: float, d: float) -> void:
@@ -312,10 +329,10 @@ static func _ruined_farmhouse(root: Node3D, rng: RandomNumberGenerator, pos: Vec
 
 ## Ruhların ormanı: sık, koyu gövdeli ağaçlar, ölü beyaz ağaçlar, sarkan yosun, soluk ışıyan mantarlar,
 ## devrik kütükler ve taş höyükler. Ruh sisi ova sisinden koyu.
-static func _forest_fill(root: Node3D, rng: RandomNumberGenerator, center: Vector3, half: float) -> void:
+static func _forest_fill(root: Node3D, rng: RandomNumberGenerator, center: Vector3, half: float, occ: Array) -> void:
 	for i in rng.randi_range(22, 32):
 		var p := Vector2(center.x + rng.randf_range(-half, half), center.z + rng.randf_range(-half, half))
-		if not _free_spot(p, 2.5) or WM.forest_weight(p) < 0.5:
+		if not _free_spot(p, 2.5) or WM.forest_weight(p) < 0.5 or not WF.is_free(p, 1.0, occ):
 			continue
 		if rng.randf() < 0.22:
 			_pale_tree(root, rng, Vector3(p.x, 0, p.y))
@@ -327,15 +344,15 @@ static func _forest_fill(root: Node3D, rng: RandomNumberGenerator, center: Vecto
 			_mushrooms(root, rng, Vector3(p.x, 0, p.y))
 	for i in rng.randi_range(2, 4):
 		var p := Vector2(center.x + rng.randf_range(-half, half), center.z + rng.randf_range(-half, half))
-		if _free_spot(p, 3.0):
+		if _free_spot(p, 3.0) and WF.is_free(p, 2.5, occ):
 			_log(root, rng, Vector3(p.x, 0, p.y))
 	for i in rng.randi_range(3, 7):
 		var p := Vector2(center.x + rng.randf_range(-half, half), center.z + rng.randf_range(-half, half))
-		if _free_spot(p, 2.0):
+		if _free_spot(p, 2.0) and WF.is_free(p, 1.2, occ):
 			_rock(root, rng, Vector3(p.x, 0, p.y))
 	if rng.randf() < 0.6:
 		var p := Vector2(center.x + rng.randf_range(-half + 6, half - 6), center.z + rng.randf_range(-half + 6, half - 6))
-		if _free_spot(p, 3.0):
+		if _free_spot(p, 3.0) and WF.is_free(p, 1.0, occ):
 			_cairn(root, rng, Vector3(p.x, 0, p.y))
 
 

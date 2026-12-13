@@ -1,6 +1,6 @@
 extends CharacterBody3D
 ## Oyuncu (Alden): WASD ile hareket, fareye dönme, sol tıkla 3'lü kombo, sağ tıkla ağır saldırı,
-## Boşluk ile atılma, can, deneyim/seviye ve seçilen ilahi yolun dört yeteneği (Shift, C, X, Z).
+## Boşluk ile zıplama, Ctrl/Q ile atılma, can, deneyim/seviye ve seçilen ilahi yolun dört yeteneği (Shift, C, X, Z).
 ## Sınıfa özel sayılar: scripts/attack_data.gd (saldırılar) ve scripts/skill_data.gd (yetenekler).
 
 signal health_changed(current: float, maximum: float)
@@ -26,6 +26,13 @@ const ACCEL := 40.0
 const DASH_SPEED := 22.0
 const DASH_TIME := 0.16
 const DASH_COOLDOWN := 0.7
+# Zıplama ve parkur: oyuncu kendi yerçekimiyle yükselen zemine (kaya, dağ basamağı, çatı) çıkar.
+const GRAVITY := 30.0
+const JUMP_VELOCITY := 10.5  # ~1,8 m tepe yüksekliği
+const STEP_UP := 0.5  # bu kadar yükseğe zıplamadan çıkılır (küçük taşlar, rampalar)
+const COYOTE_TIME := 0.1  # kenardan düştükten sonra hâlâ zıplanabilen süre
+const JUMP_BUFFER := 0.12  # yere inmeden az önce basılan zıplama sayılır
+const FEET_CLEAR := 0.5  # çarpışma kapsülünün tabanı ayaktan bu kadar yukarıda: alçak engellere takılmaz
 const COMBO_WINDOW := 0.45  # vuruş bitince bir sonraki adıma geçmek için süre; geçerse kombo 1'e döner
 const TARGET_RANGE := 12.0  # fareye en yakın düşmanı seçen yeteneklerin en uzak menzili
 
@@ -75,6 +82,12 @@ var _walk_t := 0.0
 var _walk_amt := 0.0
 
 var _dash_timer := 0.0
+var _vy := 0.0  # dikey hız (zıplama/düşme)
+var on_ground := true
+var cam_y := 0.0  # kameranın izlediği yükseklik: zıplarken sallanmasın diye yalnızca yere basınca değişir
+var _coyote := 0.0
+var _jump_buf := 0.0
+var _air_dashed := false
 var _dash_cd := 0.0
 var _dash_dir := Vector3.ZERO
 var _dash_speed := DASH_SPEED
@@ -143,10 +156,11 @@ func _ready() -> void:
 
 	var shape := CollisionShape3D.new()
 	var capsule := CapsuleShape3D.new()
-	capsule.radius = 0.45
-	capsule.height = 1.6
+	# Kapsül ayaktan FEET_CLEAR yukarıda başlar; altındaki basamakları zemin ışını çözer
+	capsule.radius = 0.42
+	capsule.height = 1.7 - FEET_CLEAR
 	shape.shape = capsule
-	shape.position.y = 0.8
+	shape.position.y = FEET_CLEAR + capsule.height / 2.0
 	add_child(shape)
 
 	_visual = Node3D.new()
@@ -216,8 +230,12 @@ func _physics_process(delta: float) -> void:
 
 	_update_facing(move_dir)
 
-	if Input.is_action_just_pressed("dash") and _dash_cd <= 0.0:
+	if Input.is_action_just_pressed("jump"):
+		_jump_buf = JUMP_BUFFER
+	if Input.is_action_just_pressed("dash") and _dash_cd <= 0.0 and not (not on_ground and _air_dashed):
 		dismount()
+		if not on_ground:
+			_air_dashed = true  # havada bir kez atılınabilir (boşluk geçmek için)
 		_start_dash(move_dir.normalized() if move_dir.length() > 0.1 else facing, DASH_SPEED, DASH_TIME)
 		_dash_cd = DASH_COOLDOWN * (0.8 if has_virtue("sabir", 1) else 1.0)
 
@@ -234,7 +252,7 @@ func _physics_process(delta: float) -> void:
 		velocity.z = move_toward(velocity.z, target_vel.z, ACCEL * delta)
 	velocity.y = 0.0
 	move_and_slide()
-	global_position.y = 0.0
+	_update_vertical(delta)
 	if mounted:
 		_mount_t += delta
 		var v := Vector2(velocity.x, velocity.z).length()
@@ -250,6 +268,68 @@ func _physics_process(delta: float) -> void:
 
 	# Hasar sonrası yanıp sönme
 	_visual.visible = not (_invuln > 0.0 and _dash_timer <= 0.0 and int(_invuln * 20) % 2 == 0)
+
+
+## Yerçekimi, zıplama ve zemine basma. Yatay hareket move_and_slide ile, dikey hareket zemin ışınlarıyla.
+func _update_vertical(delta: float) -> void:
+	_jump_buf = maxf(_jump_buf - delta, 0.0)
+	_coyote = maxf(_coyote - delta, 0.0)
+	if _jump_buf > 0.0 and (on_ground or _coyote > 0.0) and _attack.is_empty():
+		_jump_buf = 0.0
+		_coyote = 0.0
+		_vy = JUMP_VELOCITY
+		on_ground = false
+		FX.ring(get_parent(), global_position + Vector3(0, 0.05, 0), Color(1, 1, 1, 0.35), 0.9, 0.2)
+	var y := global_position.y
+	if _dash_timer > 0.0 and not on_ground:
+		_vy = maxf(_vy, 0.0) * 0.5  # havada atılma süzülür
+	else:
+		_vy -= GRAVITY * delta
+	var ny := y + _vy * delta
+	var ground := ground_height(global_position, y + STEP_UP)
+	if ny <= ground:
+		if not on_ground and _vy < -12.0:
+			FX.ring(get_parent(), Vector3(global_position.x, ground + 0.05, global_position.z), Color(0.8, 0.75, 0.65, 0.4), 1.2, 0.25)
+		ny = ground
+		_vy = 0.0
+		on_ground = true
+		_air_dashed = false
+	elif on_ground and _vy <= 0.0 and y - ground <= STEP_UP:
+		# Rampa ve küçük basamaktan inerken yere yapışık kal
+		ny = ground
+		_vy = 0.0
+	else:
+		if on_ground:
+			_coyote = COYOTE_TIME
+		on_ground = false
+	global_position.y = ny
+	if on_ground:
+		cam_y = lerpf(cam_y, ny, 1.0 - exp(-8.0 * delta))
+	elif ny < cam_y:
+		cam_y = ny
+
+
+## Bir noktanın altındaki en yüksek zemin (dünya katmanı). from_y'den aşağı bakar; dört kenar ışını
+## kenarda durmayı kolaylaştırır. Hiçbir şey yoksa düz dünya zemini (y = 0).
+func ground_height(p: Vector3, from_y: float) -> float:
+	var space := get_world_3d().direct_space_state
+	var best := 0.0
+	for o in [Vector2.ZERO, Vector2(0.28, 0), Vector2(-0.28, 0), Vector2(0, 0.28), Vector2(0, -0.28)]:
+		var q := PhysicsRayQueryParameters3D.create(Vector3(p.x + o.x, from_y, p.z + o.y), Vector3(p.x + o.x, -1.0, p.z + o.y), 1)
+		q.collide_with_areas = false
+		var hit := space.intersect_ray(q)
+		if not hit.is_empty():
+			best = maxf(best, hit["position"].y)
+	return best
+
+
+## Işınlanmadan sonra yeni yerin zeminine otur.
+func snap_to_ground(max_up := 3.0) -> void:
+	var g := ground_height(global_position, global_position.y + max_up)
+	global_position.y = g
+	cam_y = g
+	_vy = 0.0
+	on_ground = true
 
 
 func _start_dash(dir: Vector3, spd: float, time: float) -> void:
@@ -302,7 +382,7 @@ func _mouse_ground_point() -> Variant:
 	var dir := camera.project_ray_normal(mp)
 	if abs(dir.y) < 0.0001:
 		return null
-	var t := -from.y / dir.y
+	var t := (global_position.y - from.y) / dir.y  # oyuncunun bastığı yükseklikteki düzlem
 	if t < 0:
 		return null
 	return from + dir * t
@@ -885,6 +965,8 @@ func revive(pos: Vector3) -> int:
 	_invuln = 1.5
 	velocity = Vector3.ZERO
 	global_position = pos
+	_vy = 0.0
+	cam_y = pos.y
 	_visual.rotation_degrees.x = 0.0
 	_visual.visible = true
 	_attack = {}
@@ -1112,7 +1194,7 @@ func _cast(id: String) -> bool:
 				motion = facing * st["distance"]
 			FX.blast(root, global_position + Vector3(0, 0.9, 0), Color(accent, 0.45), 0.9)
 			move_and_collide(motion)  # duvarın içine ışınlanmasın
-			global_position.y = 0.0
+			snap_to_ground(2.0)
 			_invuln = max(_invuln, 0.25)
 			FX.ring(root, global_position, Color(accent, 0.7), 1.6, 0.3)
 		"light_shield":
@@ -1158,7 +1240,7 @@ func _cast(id: String) -> bool:
 			FX.blast(root, global_position + Vector3(0, 0.9, 0), Color(accent, 0.45), 0.9)
 			var fwd: Vector3 = e.forward() if e.has_method("forward") else (global_position - e.global_position).normalized()
 			global_position = e.global_position - fwd * (e.radius + 0.9)
-			global_position.y = 0.0
+			snap_to_ground(2.0)
 			var to: Vector3 = e.global_position - global_position
 			to.y = 0
 			if to.length() > 0.01:
