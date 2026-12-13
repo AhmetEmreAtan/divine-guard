@@ -153,6 +153,7 @@ static func build_wild(coord: Vector2i, level: int) -> Node3D:
 		if _free_spot(p, 6.0):
 			_ruined_farmhouse(root, rng, Vector3(p.x, 0, p.y))
 
+	MK.bake(root)
 	add_mist(root, rng, coord, level)
 	return root
 

@@ -162,3 +162,48 @@ static func solid_round(parent: Node3D, pos: Vector3, radius: float, height := 2
 ## Konumdan merkeze bakan Y açısı (yapının kapısı -Z yönünde).
 static func face_center(p: Vector3) -> float:
 	return rad_to_deg(atan2(p.x, p.z))
+
+
+## Bir düğümün altındaki bütün durağan MeshInstance3D'leri malzemeye göre birkaç birleşik modele toplar.
+## Tarayıcıda (WebGL) çok sayıda ayrı nesne sahnenin hiç çizilmemesine yol açıyordu; ayrıca çok daha hızlı.
+## "no_bake" grubundaki düğümler (hareket eden alev, kristaller vb.) ve altları olduğu gibi kalır.
+static func bake(root: Node3D) -> void:
+	var groups := {}  # Material -> SurfaceTool
+	var shadow_off := {}
+	var victims: Array[Node] = []
+	_collect(root, root, Transform3D.IDENTITY, groups, victims)
+	if victims.is_empty():
+		return
+	var mesh := ArrayMesh.new()
+	for m in groups:
+		var st: SurfaceTool = groups[m]
+		st.commit(mesh)
+		mesh.surface_set_material(mesh.get_surface_count() - 1, m)
+	for v in victims:
+		v.get_parent().remove_child(v)
+		v.free()
+	var mi := MeshInstance3D.new()
+	mi.name = "Baked"
+	mi.mesh = mesh
+	root.add_child(mi)
+
+
+static func _collect(root: Node3D, node: Node, xf: Transform3D, groups: Dictionary, victims: Array[Node]) -> void:
+	for c in node.get_children():
+		if c.is_in_group("no_bake") or not (c is Node3D):
+			continue
+		var cxf: Transform3D = xf * (c as Node3D).transform
+		if c is MeshInstance3D and c.get_child_count() == 0:
+			var mi := c as MeshInstance3D
+			var mat: Material = mi.material_override
+			if mat == null or mi.mesh == null:
+				continue
+			if not groups.has(mat):
+				var st := SurfaceTool.new()
+				st.begin(Mesh.PRIMITIVE_TRIANGLES)
+				groups[mat] = st
+			for s in mi.mesh.get_surface_count():
+				(groups[mat] as SurfaceTool).append_from(mi.mesh, s, cxf)
+			victims.append(mi)
+		elif c is MeshInstance3D or c.get_class() == "Node3D":
+			_collect(root, c, cxf, groups, victims)
