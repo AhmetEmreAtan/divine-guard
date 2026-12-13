@@ -1,0 +1,202 @@
+extends CharacterBody3D
+## Düşman: oyuncuyu kovalar, yaklaşınca uyarı rengiyle hazırlanır ve vurur.
+## "is_brute" iri, yavaş, dayanıklı ve daha sert vuran bir türdür.
+
+signal died(points: int)
+
+enum State { CHASE, WINDUP, RECOVER, STAGGER, DEAD }
+
+var target: Node3D
+var is_brute := false
+var radius := 0.5
+
+var speed := 3.6
+var max_hp := 30.0
+var hp := 30.0
+var damage := 6.0
+var attack_range := 1.5
+var windup_time := 0.45
+var points := 10
+
+var _state := State.CHASE
+var _timer := 0.0
+var _knock := Vector3.ZERO
+var _mat: StandardMaterial3D
+var _base_color := Color(0.85, 0.3, 0.3)
+var _visual: Node3D
+var _hp_bar: MeshInstance3D
+
+
+func _ready() -> void:
+	add_to_group("enemies")
+	motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
+	collision_layer = 4
+	collision_mask = 1 | 2 | 4
+	if is_brute:
+		radius = 0.85
+		speed = 2.4
+		max_hp = 80.0
+		damage = 12.0
+		attack_range = 2.1
+		windup_time = 0.7
+		points = 30
+		_base_color = Color(0.6, 0.25, 0.75)
+	else:
+		speed = randf_range(3.2, 4.2)
+	hp = max_hp
+
+	var h := radius * 2.6
+	var shape := CollisionShape3D.new()
+	var cyl := CylinderShape3D.new()
+	cyl.radius = radius
+	cyl.height = h
+	shape.shape = cyl
+	shape.position.y = h / 2.0
+	add_child(shape)
+
+	_visual = Node3D.new()
+	add_child(_visual)
+	_mat = StandardMaterial3D.new()
+	_mat.albedo_color = _base_color
+	_mat.emission_enabled = true
+	_mat.emission = Color.BLACK
+	var body := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = radius * 0.55
+	cm.bottom_radius = radius
+	cm.height = h
+	body.mesh = cm
+	body.position.y = h / 2.0
+	body.material_override = _mat
+	_visual.add_child(body)
+
+	# Gözler (yön göstergesi)
+	for side in [-1, 1]:
+		var eye := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = radius * 0.16
+		sm.height = radius * 0.32
+		eye.mesh = sm
+		eye.position = Vector3(side * radius * 0.25, h * 0.8, -radius * 0.55)
+		var em := StandardMaterial3D.new()
+		em.albedo_color = Color(1, 1, 0.6)
+		em.emission_enabled = true
+		em.emission = Color(1, 0.9, 0.3)
+		eye.material_override = em
+		_visual.add_child(eye)
+
+	# Can barı (kameraya dönük)
+	_hp_bar = MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(radius * 2.0, 0.12)
+	_hp_bar.mesh = qm
+	var bar_mat := StandardMaterial3D.new()
+	bar_mat.albedo_color = Color(0.3, 1.0, 0.4)
+	bar_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bar_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	_hp_bar.material_override = bar_mat
+	_hp_bar.position.y = h + 0.4
+	_hp_bar.visible = false
+	add_child(_hp_bar)
+
+
+func _physics_process(delta: float) -> void:
+	if _state == State.DEAD:
+		return
+	if not is_instance_valid(target):
+		return
+	var to: Vector3 = target.global_position - global_position
+	to.y = 0
+	var dist := to.length()
+	var dir := to.normalized() if dist > 0.01 else Vector3.FORWARD
+
+	var move := Vector3.ZERO
+	match _state:
+		State.CHASE:
+			_visual.rotation.y = atan2(-dir.x, -dir.z)
+			if dist <= attack_range:
+				_state = State.WINDUP
+				_timer = windup_time
+			else:
+				move = dir * speed
+		State.WINDUP:
+			_timer -= delta
+			var k := 1.0 - _timer / windup_time
+			_mat.emission = Color(1.0, 0.6, 0.1) * k * 1.5
+			_visual.scale = Vector3.ONE * (1.0 + 0.12 * k)
+			if _timer <= 0.0:
+				_strike(dist, dir)
+		State.RECOVER, State.STAGGER:
+			_timer -= delta
+			if _timer <= 0.0:
+				_state = State.CHASE
+				_mat.emission = Color.BLACK
+
+	_knock = _knock.move_toward(Vector3.ZERO, 30.0 * delta)
+	velocity = move + _knock
+	velocity.y = 0
+	move_and_slide()
+	global_position.y = 0.0
+
+
+func _strike(dist: float, dir: Vector3) -> void:
+	_visual.scale = Vector3.ONE
+	_mat.emission = Color.BLACK
+	# Hamle: biraz ileri atıl
+	_knock = dir * (6.0 if not is_brute else 4.0)
+	if dist <= attack_range + 0.4 and target.has_method("take_damage"):
+		target.take_damage(damage, dir)
+	_state = State.RECOVER
+	_timer = 1.0 if not is_brute else 1.2
+
+
+func take_hit(amount: float, from_dir: Vector3) -> void:
+	if _state == State.DEAD:
+		return
+	hp -= amount
+	_knock = from_dir * (9.0 if not is_brute else 4.0)
+	_hp_bar.visible = true
+	_hp_bar.scale.x = max(hp / max_hp, 0.0)
+	_flash()
+	if hp <= 0.0:
+		_die()
+		return
+	# Sıradan düşmanlar vurulunca saldırısı bozulur, iri olanlar bozulmaz.
+	if not is_brute:
+		_state = State.STAGGER
+		_timer = 0.25
+		_visual.scale = Vector3.ONE
+
+
+## Guardian Aura: düşmanı oyuncuya doğru çeker ve saldırısını bozup kovalamaya döndürür.
+func pull_toward(pos: Vector3) -> void:
+	if _state == State.DEAD:
+		return
+	var to := pos - global_position
+	to.y = 0
+	_knock = to.normalized() * min(to.length() * 4.0, 14.0)
+	_state = State.STAGGER
+	_timer = 0.3
+	_visual.scale = Vector3.ONE
+	_mat.emission = Color(1.0, 0.8, 0.3) * 0.8
+
+
+func _flash() -> void:
+	_mat.albedo_color = Color.WHITE
+	var tw := create_tween()
+	tw.tween_property(_mat, "albedo_color", _base_color, 0.15)
+
+
+func _die() -> void:
+	_state = State.DEAD
+	remove_from_group("enemies")
+	collision_layer = 0
+	collision_mask = 0
+	_hp_bar.visible = false
+	died.emit(points)
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(_visual, "scale", Vector3(1.4, 0.05, 1.4), 0.25)
+	tw.tween_property(_mat, "albedo_color", Color(0.2, 0.05, 0.05), 0.25)
+	tw.chain().tween_interval(0.5)
+	tw.chain().tween_callback(queue_free)
