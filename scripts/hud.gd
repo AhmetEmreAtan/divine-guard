@@ -37,6 +37,14 @@ var _panel: Control
 var _panel_rows := []
 var _panel_points: Label
 var _toast_tw: Tween
+var _potion_slot: Dictionary = {}
+var _res_label: Label
+var _prompt: Label
+var _toast_label: Label
+var _toast_t := 0.0
+var _boss: Node
+var _boss_box: Control
+var _boss_draw: Control
 
 const COMBO_ICON := {"kutsal_savasci": "combo", "isik_buyucusu": "orb", "isik_okcusu": "arrow", "ilahi_yargic": "daggers"}
 const HEAVY_ICON := {"kutsal_savasci": "heavy", "isik_buyucusu": "fireball", "isik_okcusu": "arrow", "ilahi_yargic": "step"}
@@ -56,7 +64,7 @@ func _ready() -> void:
 	_build_action_bar(root)
 	_build_item_bar(root)
 
-	_help = _label("WASD hareket · Fare nişan · Sol tık kombo · Sağ tık ağır saldırı · Boşluk atılma · Shift C X Z yetenekler · T yetenek paneli · L +1 seviye (test) · Esc menü", 13, TEXT)
+	_help = _label("WASD hareket · Fare nişan · Sol tık kombo · Sağ tık ağır saldırı · Boşluk atılma · Shift C X Z yetenekler · 1 iksir · E Ocak · T yetenek paneli · L +1 seviye (test) · Esc menü", 13, TEXT)
 	_help.position = Vector2(16, 10)
 	_help.modulate.a = 0.8
 	root.add_child(_help)
@@ -73,6 +81,41 @@ func _ready() -> void:
 	root.add_child(_center)
 
 	_build_skill_panel(root)
+
+	# Ocak yakınında etkileşim yazısı (eylem çubuğunun üstünde)
+	_prompt = _label("", 17, GOLD)
+	_prompt.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_prompt.position = Vector2(-400, -205)
+	_prompt.size = Vector2(800, 60)
+	_prompt.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	_prompt.add_theme_constant_override("outline_size", 6)
+	root.add_child(_prompt)
+
+	_toast_label = _label("", 20, TEXT)
+	_toast_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_toast_label.position = Vector2(-400, 112)
+	_toast_label.size = Vector2(800, 30)
+	_toast_label.add_theme_constant_override("outline_size", 6)
+	_toast_label.modulate.a = 0.0
+	root.add_child(_toast_label)
+
+	# Komutan can barı (ekranın üstü)
+	_boss_box = Control.new()
+	_boss_box.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_boss_box.position = Vector2(-260, 40)
+	_boss_box.size = Vector2(520, 50)
+	_boss_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_boss_box.visible = false
+	root.add_child(_boss_box)
+	var bn := _label("Mezar Bekçisi · Kül Ovası'nın komutanı", 17, Color(1.0, 0.75, 0.6))
+	bn.size = Vector2(520, 22)
+	_boss_box.add_child(bn)
+	_boss_draw = Control.new()
+	_boss_draw.position = Vector2(0, 26)
+	_boss_draw.size = Vector2(520, 16)
+	_boss_draw.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_boss_draw.draw.connect(_draw_boss)
+	_boss_box.add_child(_boss_draw)
 
 
 # ---------------------------------------------------------------- Portre ve can
@@ -298,8 +341,16 @@ func _build_item_bar(root: Control) -> void:
 		[{"kind": "mount", "key": "", "name": "Binek"}, Color("c9a27e")],
 	]
 	for i in items.size():
-		var s := _make_slot(frame, items[i][0], Vector2(20 + i * (SLOT + 14), 28), true, items[i][1])
+		var s := _make_slot(frame, items[i][0], Vector2(20 + i * (SLOT + 14), 28), i != 0, items[i][1])
 		s["sub"].text = ""
+		if i == 0:
+			_potion_slot = s
+	_res_label = _label("", 14, TEXT)
+	_res_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_res_label.position = Vector2(-246, -156)
+	_res_label.size = Vector2(232, 22)
+	_res_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	root.add_child(_res_label)
 
 
 # ---------------------------------------------------------------- Güncelleme
@@ -318,6 +369,14 @@ func _process(delta: float) -> void:
 		var t: float = active.get(k, 0.0)
 		_buffs[k]["icon"].visible = t > 0.0
 		_buffs[k]["label"].text = "%d" % ceil(t)
+	if _toast_t > 0.0:
+		_toast_t -= delta
+		_toast_label.modulate.a = clampf(_toast_t * 2.0, 0.0, 1.0)
+	if _boss_box.visible:
+		if _boss == null or not is_instance_valid(_boss):
+			_boss_box.visible = false
+		else:
+			_boss_draw.queue_redraw()
 	if Input.is_action_just_pressed("skill_panel") and not get_tree().paused:
 		_open_panel()
 
@@ -350,9 +409,8 @@ func _update_slot(s: Dictionary) -> void:
 				s["icon"].queue_redraw()
 			if locked:
 				s["cd"].text = ""
-				s["sub"].text = ""
 				s["shade"].size.y = 0
-				s["cd"].text = "Sv%d" % s["def"]["unlock"]
+				s["sub"].text = "Sv%d" % s["def"]["unlock"]
 				return
 			cd = player.skill_cooldowns[id]
 			total = player.skill_stats(id)["cooldown"]
@@ -390,10 +448,10 @@ func set_health(current: float, maximum: float) -> void:
 	_hp_max = maximum
 
 
-func set_wave(w: int) -> void:
+func set_wave(w: int, boss := false) -> void:
 	_wave = w
 	_update_stats()
-	_center.text = "Dalga %d" % w
+	_center.text = ("Dalga %d\nKomutan geliyor!" % w) if boss else ("Dalga %d" % w)
 	_center.visible = true
 	_center.modulate.a = 1.0
 	var tw := create_tween()
@@ -413,10 +471,57 @@ func _update_stats() -> void:
 	_stats_label.text = "Sv %d %s  ·  %s  ·  Skor %d" % [_level, cls.get("name", "Alden"), wave_txt, _score]
 
 
-func show_game_over(score: int, wave: int) -> void:
-	_center.text = "Yenildin!\nSkor: %d   Dalga: %d\n\nR: yeniden başla   Esc: ana menü" % [score, wave]
+func show_death() -> void:
+	if _toast_tw:
+		_toast_tw.kill()
+	_center.text = "Yenildin...\nOcak'ın ışığı seni geri çağırıyor."
 	_center.modulate.a = 1.0
 	_center.visible = true
+
+
+func hide_center() -> void:
+	_center.visible = false
+
+
+func flash(text: String, hold := 2.0) -> void:
+	_flash_center(text, hold)
+
+
+func toast(text: String) -> void:
+	_toast_label.text = text
+	_toast_t = 2.5
+
+
+func set_prompt(text: String) -> void:
+	if _prompt.text != text:
+		_prompt.text = text
+
+
+func set_inventory(p: Node) -> void:
+	_res_label.text = "Kül özü %d   ·   Kristal parçası %d" % [p.ash, p.shards]
+	if not _potion_slot.is_empty():
+		_potion_slot["sub"].text = "%d/%d" % [p.potions, p.potion_max]
+		_potion_slot["icon"].modulate.a = 1.0 if p.potions > 0 else 0.4
+
+
+func set_boss(b: Node) -> void:
+	_boss = b
+	_boss_box.visible = b != null
+
+
+func _draw_boss() -> void:
+	if _boss == null or not is_instance_valid(_boss):
+		return
+	var s := _boss_draw.size
+	var r := Rect2(Vector2.ZERO, s)
+	_boss_draw.draw_rect(r.grow(2), OrnateFrame.BRONZE_DARK)
+	_boss_draw.draw_rect(r, Color(0.12, 0.04, 0.04))
+	var f: float = _boss.hp_ratio()
+	_boss_draw.draw_rect(Rect2(0, 0, s.x * f, s.y), Color("9c2a1e"))
+	_boss_draw.draw_rect(Rect2(0, 0, s.x * f, s.y * 0.4), Color("d8503a"))
+	for t in [0.5, 0.25]:
+		_boss_draw.draw_line(Vector2(s.x * t, 0), Vector2(s.x * t, s.y), Color(1, 1, 1, 0.5), 2)
+	_boss_draw.draw_rect(r, OrnateFrame.BRONZE_LIGHT, false, 1.5)
 
 
 func set_xp(x: int, need: int, lvl: int) -> void:

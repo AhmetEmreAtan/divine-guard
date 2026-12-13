@@ -1,12 +1,15 @@
 extends CharacterBody3D
 ## Düşman: oyuncuyu kovalar, yaklaşınca uyarı rengiyle hazırlanır ve vurur.
 ## "is_brute" iri, yavaş, dayanıklı ve daha sert vuran bir türdür.
+## "is_boss" Mezar Bekçisi: Kül Ovası'nın komutanı. Yere vurma (kırmızı daire uyarısı) yapar,
+## canı yarıya ve çeyreğe inince iskelet çağırır, ölünce Şafak Kristali parçası düşürür.
 
 signal died(points: int, pos: Vector3, brute: bool)
+signal summon(pos: Vector3, count: int)
 
 const FX := preload("res://scripts/fx.gd")
 
-enum State { CHASE, WINDUP, RECOVER, STAGGER, DEAD }
+enum State { CHASE, WINDUP, RECOVER, STAGGER, DEAD, SLAM }
 
 var target: Node3D
 var is_brute := false
@@ -20,6 +23,13 @@ var attack_range := 1.5
 var windup_time := 0.45
 var points := 10
 var is_boss := false
+var boss_name := "Mezar Bekçisi"
+var _slam_cd := 4.0
+var _slam_disc: MeshInstance3D
+var _slam_mat: StandardMaterial3D
+var _summons_left := [0.5, 0.25]
+const SLAM_RADIUS := 4.2
+const SLAM_WINDUP := 1.0
 
 # Yargı Mührü: işaretli düşman fazla hasar alır
 var mark_timer := 0.0
@@ -49,6 +59,15 @@ func _ready() -> void:
 		windup_time = 0.7
 		points = 30
 		_base_color = Color(0.6, 0.25, 0.75)
+	elif is_boss:
+		radius = 1.3
+		speed = 2.7
+		max_hp = 650.0
+		damage = 16.0
+		attack_range = 2.9
+		windup_time = 0.75
+		points = 200
+		_base_color = Color(0.82, 0.8, 0.7)
 	else:
 		speed = randf_range(3.2, 4.2)
 	hp = max_hp
@@ -107,6 +126,45 @@ func _ready() -> void:
 	_hp_bar.visible = false
 	add_child(_hp_bar)
 
+	if is_boss:
+		# Mezar Bekçisi: kemik rengi gövde, omuz dikenleri ve mezar taşı kalkan
+		var spike_mat := StandardMaterial3D.new()
+		spike_mat.albedo_color = Color(0.35, 0.3, 0.28)
+		for side in [-1, 1]:
+			var sp := MeshInstance3D.new()
+			var pm := CylinderMesh.new()
+			pm.top_radius = 0.0
+			pm.bottom_radius = 0.28
+			pm.height = 0.9
+			pm.radial_segments = 5
+			sp.mesh = pm
+			sp.position = Vector3(side * radius * 0.7, h * 0.85, 0)
+			sp.rotation_degrees = Vector3(0, 0, -side * 35)
+			sp.material_override = spike_mat
+			_visual.add_child(sp)
+		var stone := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(1.0, 1.5, 0.25)
+		stone.mesh = bm
+		stone.position = Vector3(-radius * 0.95, h * 0.4, -0.3)
+		stone.material_override = spike_mat
+		_visual.add_child(stone)
+		# Yere vurma uyarısı (kırmızı daire)
+		_slam_disc = MeshInstance3D.new()
+		var cm2 := CylinderMesh.new()
+		cm2.top_radius = SLAM_RADIUS
+		cm2.bottom_radius = SLAM_RADIUS
+		cm2.height = 0.02
+		cm2.radial_segments = 28
+		cm2.rings = 1
+		_slam_disc.mesh = cm2
+		_slam_mat = FX.glow_material(Color(1.0, 0.15, 0.1, 0.0))
+		_slam_disc.material_override = _slam_mat
+		_slam_disc.position.y = 0.06
+		_slam_disc.visible = false
+		add_child(_slam_disc)
+		_hp_bar.visible = false  # boss can barı ekranın üstünde (HUD)
+
 	# Yargı Mührü simgesi: başın üstünde dönen mor halka
 	_mark_mesh = MeshInstance3D.new()
 	var tm := TorusMesh.new()
@@ -136,10 +194,16 @@ func _physics_process(delta: float) -> void:
 	var dir := to.normalized() if dist > 0.01 else Vector3.FORWARD
 
 	var move := Vector3.ZERO
+	if is_boss:
+		_slam_cd -= delta
 	match _state:
 		State.CHASE:
 			_visual.rotation.y = atan2(-dir.x, -dir.z)
-			if dist <= attack_range:
+			if is_boss and _slam_cd <= 0.0 and dist < 7.0:
+				_state = State.SLAM
+				_timer = SLAM_WINDUP
+				_slam_disc.visible = true
+			elif dist <= attack_range:
 				_state = State.WINDUP
 				_timer = windup_time
 			else:
@@ -151,6 +215,13 @@ func _physics_process(delta: float) -> void:
 			_visual.scale = Vector3.ONE * (1.0 + 0.12 * k)
 			if _timer <= 0.0:
 				_strike(dist, dir)
+		State.SLAM:
+			_timer -= delta
+			var k := 1.0 - _timer / SLAM_WINDUP
+			_slam_mat.albedo_color.a = 0.15 + 0.35 * k
+			_visual.scale = Vector3(1.0 + 0.1 * k, 1.0 + 0.25 * k, 1.0 + 0.1 * k)
+			if _timer <= 0.0:
+				_slam(dist, dir)
 		State.RECOVER, State.STAGGER:
 			_timer -= delta
 			if _timer <= 0.0:
@@ -175,6 +246,20 @@ func _strike(dist: float, dir: Vector3) -> void:
 	_timer = 1.0 if not is_brute else 1.2
 
 
+func _slam(dist: float, dir: Vector3) -> void:
+	_visual.scale = Vector3.ONE
+	_slam_disc.visible = false
+	_slam_cd = randf_range(5.0, 7.0)
+	FX.ring(get_parent(), global_position, Color(1.0, 0.5, 0.3, 0.8), SLAM_RADIUS, 0.35)
+	FX.blast(get_parent(), global_position + Vector3(0, 0.3, 0), Color(0.9, 0.75, 0.6, 0.4), SLAM_RADIUS * 0.8)
+	if dist <= SLAM_RADIUS and target.has_method("take_damage"):
+		target.take_damage(damage * 1.6, dir)
+	if target.get("camera") and target.camera.has_method("shake"):
+		target.camera.shake(0.45)
+	_state = State.RECOVER
+	_timer = 1.1
+
+
 func take_hit(amount: float, from_dir: Vector3, crit := false) -> void:
 	if _state == State.DEAD:
 		return
@@ -182,15 +267,18 @@ func take_hit(amount: float, from_dir: Vector3, crit := false) -> void:
 		amount *= 1.0 + mark_amp
 	hp -= amount
 	FX.damage_number(get_parent(), global_position, amount, crit, Color(1, 0.75, 1.0) if mark_timer > 0.0 else Color.WHITE)
-	_knock = from_dir * (9.0 if not is_brute else 4.0)
-	_hp_bar.visible = true
+	_knock = from_dir * (1.2 if is_boss else (9.0 if not is_brute else 4.0))
+	_hp_bar.visible = not is_boss
 	_hp_bar.scale.x = max(hp / max_hp, 0.0)
 	_flash()
 	if hp <= 0.0:
 		_die()
 		return
-	# Sıradan düşmanlar vurulunca saldırısı bozulur, iri olanlar bozulmaz.
-	if not is_brute:
+	if is_boss and not _summons_left.is_empty() and hp_ratio() <= _summons_left[0]:
+		_summons_left.pop_front()
+		summon.emit(global_position, 3)
+	# Sıradan düşmanlar vurulunca saldırısı bozulur, iri olanlar ve boss bozulmaz.
+	if not is_brute and not is_boss:
 		_state = State.STAGGER
 		_timer = 0.25
 		_visual.scale = Vector3.ONE
@@ -223,7 +311,7 @@ func apply_mark(amp: float, duration: float) -> void:
 
 ## Guardian Aura: düşmanı oyuncuya doğru çeker ve saldırısını bozup kovalamaya döndürür.
 func pull_toward(pos: Vector3) -> void:
-	if _state == State.DEAD:
+	if _state == State.DEAD or is_boss:
 		return
 	var to := pos - global_position
 	to.y = 0
@@ -247,6 +335,8 @@ func _die() -> void:
 	collision_mask = 0
 	_hp_bar.visible = false
 	_mark_mesh.visible = false
+	if _slam_disc:
+		_slam_disc.visible = false
 	died.emit(points, global_position, is_brute)
 	var tw := create_tween()
 	tw.set_parallel(true)

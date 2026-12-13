@@ -7,6 +7,7 @@ signal health_changed(current: float, maximum: float)
 signal died
 signal xp_changed(xp: int, needed: int, level: int)
 signal leveled_up(level: int, unlocked: String)
+signal inventory_changed
 
 const SkillData := preload("res://scripts/skill_data.gd")
 const AttackData := preload("res://scripts/attack_data.gd")
@@ -37,6 +38,15 @@ var facing := Vector3.FORWARD
 var level := 1
 var xp := 0
 var skill_points := 0
+
+# Taşınanlar: Kül özü (düşmanlardan), Şafak Kristali parçası (komutandan), can iksiri
+var ash := 0
+var shards := 0
+var potion_max := 3
+var potions := 3
+const POTION_HEAL := 0.4  # en fazla canın %40'ı (T)
+const POTION_CD := 1.0
+var _potion_cd := 0.0
 
 var _dash_timer := 0.0
 var _dash_cd := 0.0
@@ -151,7 +161,10 @@ func _physics_process(delta: float) -> void:
 	_heavy_cd = max(_heavy_cd - delta, 0.0)
 	_combo_timer = max(_combo_timer - delta, 0.0)
 	_invuln = max(_invuln - delta, 0.0)
+	_potion_cd = max(_potion_cd - delta, 0.0)
 	_update_skills(delta)
+	if Input.is_action_just_pressed("potion_1"):
+		use_potion()
 
 	var input := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	var move_dir := Vector3(input.x, 0, input.y)
@@ -602,6 +615,8 @@ func take_damage(amount: float, from_dir: Vector3) -> void:
 	if health <= 0.0:
 		_dead = true
 		_visual.visible = true
+		_dash_timer = 0.0
+		velocity = Vector3.ZERO
 		var tw := create_tween()
 		tw.tween_property(_visual, "rotation_degrees:x", -90.0, 0.4)
 		died.emit()
@@ -610,6 +625,49 @@ func take_damage(amount: float, from_dir: Vector3) -> void:
 func heal(amount: float) -> void:
 	health = min(health + amount, max_health)
 	health_changed.emit(health, max_health)
+
+
+# ---------------------------------------------------------------- Ganimet, iksir, yeniden doğma
+
+func add_loot(kind: String, amount: int) -> void:
+	if kind == "shard":
+		shards += amount
+	else:
+		ash += amount
+	inventory_changed.emit()
+
+
+func use_potion() -> void:
+	if _dead or potions <= 0 or _potion_cd > 0.0 or health >= max_health:
+		return
+	potions -= 1
+	_potion_cd = POTION_CD
+	heal(max_health * POTION_HEAL)
+	FX.ring(get_parent(), global_position, Color(1.0, 0.35, 0.4, 0.7), 1.4, 0.5, true)
+	inventory_changed.emit()
+
+
+func refill_potions() -> void:
+	potions = potion_max
+	inventory_changed.emit()
+
+
+## Ölünce Ocak'ta uyanma: can dolar, taşınan Kül özünün yarısı kaybolur (T). Döndürür: kaybedilen kül.
+func revive(pos: Vector3) -> int:
+	var lost := ash / 2
+	ash -= lost
+	_dead = false
+	health = max_health
+	_invuln = 1.5
+	velocity = Vector3.ZERO
+	global_position = pos
+	_visual.rotation_degrees.x = 0.0
+	_visual.visible = true
+	_attack = {}
+	_rest_pose()
+	refill_potions()
+	health_changed.emit(health, max_health)
+	return lost
 
 
 # ---------------------------------------------------------------- Deneyim ve seviye

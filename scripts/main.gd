@@ -1,5 +1,9 @@
 extends Node3D
-## Sahneyi tamamen koddan kurar: ışık, zemin, engeller, oyuncu, kamera, arayüz ve düşman dalgaları.
+## Sahneyi koddan kurar: açık dünya, oyuncu, kamera, arayüz ve köy dışındaki düşman dalgaları.
+## Döngü: köyden çık, dalgalarla savaş, Kül özü topla; her 5. dalgada Kül Ovası'nın komutanı
+## Mezar Bekçisi gelir ve Şafak Kristali parçası düşürür. Parçayı Ocak'a sun (E): Ocak seviyesi artar,
+## köy büyür, sis geri çekilir. Ocak'ta iksirler dolar; Kül özüyle iksir kapasitesi artar (G).
+## Ölünce Ocak'ta uyanırsın: deneyim kalır, taşınan Kül özünün yarısı kaybolur (T).
 
 const PlayerScript := preload("res://scripts/player.gd")
 const EnemyScript := preload("res://scripts/enemy.gd")
@@ -7,10 +11,16 @@ const CameraScript := preload("res://scripts/top_down_camera.gd")
 const HudScript := preload("res://scripts/hud.gd")
 const WorldScript := preload("res://scripts/world/world.gd")
 const AttackData := preload("res://scripts/attack_data.gd")
+const LootScript := preload("res://scripts/loot.gd")
+const FX := preload("res://scripts/fx.gd")
 
 ## Köyün içi güvenli; dalgalar oyuncu köyden çıkınca başlar ve oyuncunun çevresinde doğar.
 const SPAWN_MIN := 12.0
 const SPAWN_MAX := 18.0
+const BOSS_EVERY := 5  # her 5. dalga komutan dalgası (T)
+const HEARTH_REACH := 4.5  # Ocak'la etkileşim mesafesi (m)
+const POTION_UPGRADE_COST := 30  # Kül özü (T)
+const POTION_MAX_CAP := 6
 
 var player: CharacterBody3D
 var camera: Camera3D
@@ -18,8 +28,10 @@ var world: Node3D
 var hud: CanvasLayer
 var wave := 0
 var score := 0
-var game_over := false
+var boss: Node3D
 var _next_wave_timer := 0.0
+var _respawning := false
+var _was_safe := true
 
 
 func _ready() -> void:
@@ -40,6 +52,7 @@ func _ready() -> void:
 	player.died.connect(_on_player_died)
 	player.xp_changed.connect(func(x, n, l): hud.set_xp(x, n, l))
 	player.leveled_up.connect(func(l, unlocked): hud.show_level_up(l, unlocked))
+	player.inventory_changed.connect(func(): hud.set_inventory(player))
 
 	camera = Camera3D.new()
 	camera.set_script(CameraScript)
@@ -54,6 +67,7 @@ func _ready() -> void:
 	hud.set_health(player.health, player.max_health)
 	hud.set_score(score)
 	hud.set_xp(player.xp, AttackData.xp_needed(player.level), player.level)
+	hud.set_inventory(player)
 
 
 func _setup_input() -> void:
@@ -71,7 +85,9 @@ func _setup_input() -> void:
 		"skill_aura": [KEY_Z],
 		"skill_level_up": [KEY_L],
 		"skill_panel": [KEY_T],
-		"restart": [KEY_R],
+		"potion_1": [KEY_1],
+		"interact": [KEY_E],
+		"upgrade": [KEY_G],
 		"menu": [KEY_ESCAPE],
 	}
 	for action in actions:
@@ -84,7 +100,7 @@ func _setup_input() -> void:
 	var mouse := InputEventMouseButton.new()
 	mouse.button_index = MOUSE_BUTTON_LEFT
 	InputMap.action_add_event("attack", mouse)
-	# Sağ tık: sert vuruş (atılma Boşluk'ta)
+	# Sağ tık: ağır saldırı (atılma Boşluk'ta)
 	var rmouse := InputEventMouseButton.new()
 	rmouse.button_index = MOUSE_BUTTON_RIGHT
 	InputMap.action_add_event("heavy_attack", rmouse)
@@ -94,11 +110,15 @@ func _process(delta: float) -> void:
 	if Input.is_action_just_pressed("menu"):
 		get_tree().change_scene_to_file("res://menu.tscn")
 		return
-	if game_over:
-		if Input.is_action_just_pressed("restart"):
-			get_tree().reload_current_scene()
+	if _respawning:
 		return
-	if world.is_safe(player.global_position):
+	_update_hearth()
+	var safe: bool = world.is_safe(player.global_position)
+	if safe != _was_safe:
+		_was_safe = safe
+		if safe and wave > 0:
+			hud.toast("Ocak'ın ışığındasın: dalgalar duraklar")
+	if safe:
 		return
 	if get_tree().get_nodes_in_group("enemies").is_empty():
 		_next_wave_timer -= delta
@@ -106,9 +126,62 @@ func _process(delta: float) -> void:
 			_start_next_wave()
 
 
+# ---------------------------------------------------------------- Ocak
+
+func _near_hearth() -> bool:
+	var p := player.global_position
+	return Vector2(p.x, p.z).length() < HEARTH_REACH
+
+
+func _update_hearth() -> void:
+	if not _near_hearth():
+		hud.set_prompt("")
+		return
+	var lines := []
+	if player.shards > 0:
+		lines.append("[E] Şafak Kristali parçasını Ocak'a sun (%d)" % player.shards)
+	elif player.potions < player.potion_max:
+		lines.append("[E] İksirleri doldur")
+	else:
+		lines.append("Ocak Sv %d · parça için Kül Ovası'nın komutanını yen (her %d. dalga)" % [world.hearth_level, BOSS_EVERY])
+	if player.potion_max < POTION_MAX_CAP:
+		lines.append("[G] İksir kapasitesi +1 (%d Kül özü, sende %d)" % [POTION_UPGRADE_COST, player.ash])
+	hud.set_prompt("\n".join(lines))
+
+	if Input.is_action_just_pressed("interact"):
+		if player.shards > 0 and world.hearth_level < 6:
+			player.shards -= 1
+			world.set_hearth_level(world.hearth_level + 1)
+			player.refill_potions()
+			player.heal(player.max_health)
+			FX.ring(self, Vector3.ZERO, Color(1.0, 0.85, 0.4, 0.9), 10.0, 1.2, true)
+			camera.shake(0.3)
+			hud.flash("Ocak alevlendi! Ocak Sv %d\nSis geri çekiliyor, köy büyüyor." % world.hearth_level, 3.0)
+		else:
+			player.refill_potions()
+			player.heal(player.max_health)
+			FX.ring(self, player.global_position, Color(1.0, 0.6, 0.3, 0.7), 2.0, 0.5, true)
+	if Input.is_action_just_pressed("upgrade") and player.potion_max < POTION_MAX_CAP:
+		if player.ash >= POTION_UPGRADE_COST:
+			player.ash -= POTION_UPGRADE_COST
+			player.potion_max += 1
+			player.refill_potions()
+			hud.toast("İksir kapasitesi %d" % player.potion_max)
+		else:
+			hud.toast("Yeterli Kül özü yok")
+
+
+# ---------------------------------------------------------------- Dalgalar
+
 func _start_next_wave() -> void:
 	wave += 1
 	_next_wave_timer = 2.0
+	if wave % BOSS_EVERY == 0:
+		hud.set_wave(wave, true)
+		_spawn_boss()
+		for i in 2:
+			_spawn_enemy(false)
+		return
 	hud.set_wave(wave)
 	var count := 2 + wave * 2
 	for i in count:
@@ -116,34 +189,103 @@ func _start_next_wave() -> void:
 		_spawn_enemy(is_brute)
 
 
-func _spawn_enemy(brute: bool) -> void:
-	var enemy := CharacterBody3D.new()
-	enemy.set_script(EnemyScript)
-	enemy.is_brute = brute
-	enemy.target = player
+func _spawn_pos(min_d: float, max_d: float) -> Vector3:
 	var angle := randf() * TAU
-	var dist := randf_range(SPAWN_MIN, SPAWN_MAX)
+	var dist := randf_range(min_d, max_d)
 	var pos := player.global_position + Vector3(cos(angle) * dist, 0.0, sin(angle) * dist)
 	# Ocak'ın ışığının içinde doğmasınlar: köy sınırının dışına it
 	var flat := Vector2(pos.x, pos.z)
 	if flat.length() < 32.0:
 		flat = flat.normalized() * 32.0 if flat.length() > 0.1 else Vector2(0, -32)
 		pos = Vector3(flat.x, 0.0, flat.y)
-	enemy.position = pos
+	return pos
+
+
+func _spawn_enemy(brute: bool, at := Vector3.INF) -> void:
+	var enemy := CharacterBody3D.new()
+	enemy.set_script(EnemyScript)
+	enemy.is_brute = brute
+	enemy.target = player
+	enemy.position = _spawn_pos(SPAWN_MIN, SPAWN_MAX) if at == Vector3.INF else at
 	add_child(enemy)
 	enemy.died.connect(_on_enemy_died)
 
 
-func _on_enemy_died(points: int, _pos: Vector3, _brute: bool) -> void:
+func _spawn_boss() -> void:
+	var b := CharacterBody3D.new()
+	b.set_script(EnemyScript)
+	b.is_boss = true
+	b.target = player
+	b.position = _spawn_pos(13.0, 15.0)
+	add_child(b)
+	b.died.connect(_on_boss_died)
+	b.summon.connect(_on_boss_summon)
+	boss = b
+	hud.set_boss(b)
+	FX.ring(self, b.position, Color(0.9, 0.3, 0.2, 0.8), 5.0, 0.8)
+
+
+func _on_boss_summon(pos: Vector3, count: int) -> void:
+	hud.toast("Mezar Bekçisi ölüleri uyandırıyor!")
+	for i in count:
+		var a := TAU * i / count
+		var p := pos + Vector3(cos(a), 0, sin(a)) * 3.0
+		FX.ring(self, p, Color(0.6, 0.9, 0.6, 0.7), 1.5, 0.4)
+		_spawn_enemy(false, p)
+
+
+func _on_enemy_died(points: int, pos: Vector3, brute: bool) -> void:
 	score += points
 	hud.set_score(score)
 	player.add_xp(points)
+	_drop("ash", (3 if brute else 1) + (1 if randf() < 0.3 else 0), pos)
 
+
+func _on_boss_died(points: int, pos: Vector3, _brute: bool) -> void:
+	score += points
+	hud.set_score(score)
+	player.add_xp(points)
+	boss = null
+	hud.set_boss(null)
+	for i in 4:
+		_drop("ash", 3, pos + Vector3(randf_range(-1.5, 1.5), 0, randf_range(-1.5, 1.5)))
+	if world.hearth_level + player.shards < 6:
+		_drop("shard", 1, pos)
+		hud.flash("Mezar Bekçisi yenildi!\nŞafak Kristali parçasını al ve Ocak'a götür.", 3.5)
+	else:
+		hud.flash("Mezar Bekçisi yenildi!", 2.5)
+	camera.shake(0.5)
+
+
+func _drop(kind: String, amount: int, pos: Vector3) -> void:
+	var l := Node3D.new()
+	l.set_script(LootScript)
+	l.kind = kind
+	l.amount = amount
+	l.target = player
+	l.position = Vector3(pos.x, 0, pos.z)
+	add_child(l)
+
+
+# ---------------------------------------------------------------- Oyuncu
 
 func _on_player_health_changed(current: float, maximum: float) -> void:
 	hud.set_health(current, maximum)
 
 
 func _on_player_died() -> void:
-	game_over = true
-	hud.show_game_over(score, wave)
+	_respawning = true
+	hud.show_death()
+	await get_tree().create_timer(2.5).timeout
+	for e in get_tree().get_nodes_in_group("enemies"):
+		e.queue_free()
+	boss = null
+	hud.set_boss(null)
+	wave = 0
+	_next_wave_timer = 0.0
+	var lost: int = player.revive(world.spawn_point())
+	camera.global_position = player.global_position + camera.offset
+	hud.hide_center()
+	hud.set_inventory(player)
+	hud.toast("Ocak'ta uyandın" + (" · %d Kül özü kayboldu" % lost if lost > 0 else ""))
+	_respawning = false
