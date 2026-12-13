@@ -46,6 +46,10 @@ var _toast_t := 0.0
 var _boss: Node
 var _boss_box: Control
 var _boss_draw: Control
+var _dialog: Control
+var _dialog_name: Label
+var _dialog_text: Label
+var _dialog_t := 0.0
 
 const COMBO_ICON := {"kutsal_savasci": "combo", "isik_buyucusu": "orb", "isik_okcusu": "arrow", "ilahi_yargic": "daggers"}
 const HEAVY_ICON := {"kutsal_savasci": "heavy", "isik_buyucusu": "fireball", "isik_okcusu": "arrow", "ilahi_yargic": "step"}
@@ -99,6 +103,28 @@ func _ready() -> void:
 	_toast_label.add_theme_constant_override("outline_size", 6)
 	_toast_label.modulate.a = 0.0
 	root.add_child(_toast_label)
+
+	# Konuşma kutusu
+	_dialog = Control.new()
+	_dialog.set_script(OrnateFrame)
+	_dialog.gem_color = _accent
+	_dialog.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_dialog.position = Vector2(-330, -330)
+	_dialog.size = Vector2(660, 110)
+	_dialog.visible = false
+	root.add_child(_dialog)
+	_dialog_name = _label("", 18, GOLD)
+	_dialog_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_dialog_name.position = Vector2(26, 14)
+	_dialog_name.size = Vector2(600, 24)
+	_dialog.add_child(_dialog_name)
+	_dialog_text = _label("", 16, TEXT)
+	_dialog_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_dialog_text.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	_dialog_text.autowrap_mode = TextServer.AUTOWRAP_WORD
+	_dialog_text.position = Vector2(26, 42)
+	_dialog_text.size = Vector2(608, 60)
+	_dialog.add_child(_dialog_text)
 
 	# Komutan can barı (ekranın üstü)
 	_boss_box = Control.new()
@@ -372,6 +398,10 @@ func _process(delta: float) -> void:
 		var t: float = active.get(k, 0.0)
 		_buffs[k]["icon"].visible = t > 0.0
 		_buffs[k]["label"].text = "%d" % ceil(t)
+	if _dialog_t > 0.0:
+		_dialog_t -= delta
+		if _dialog_t <= 0.0:
+			_dialog.visible = false
 	if _toast_t > 0.0:
 		_toast_t -= delta
 		_toast_label.modulate.a = clampf(_toast_t * 2.0, 0.0, 1.0)
@@ -493,6 +523,19 @@ func flash(text: String, hold := 2.0) -> void:
 func toast(text: String) -> void:
 	_toast_label.text = text
 	_toast_t = 2.5
+
+
+func show_dialog(who: String, text: String) -> void:
+	if text == "":
+		return
+	_dialog_name.text = who
+	_dialog_text.text = text
+	_dialog.visible = true
+	_dialog_t = 7.0
+
+
+func hide_dialog() -> void:
+	_dialog.visible = false
 
 
 func set_prompt(text: String) -> void:

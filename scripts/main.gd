@@ -14,6 +14,9 @@ const AttackData := preload("res://scripts/attack_data.gd")
 const LootScript := preload("res://scripts/loot.gd")
 const FX := preload("res://scripts/fx.gd")
 const SaveGame := preload("res://scripts/save_game.gd")
+const Villagers := preload("res://scripts/world/villagers.gd")
+## Mira'nın silah bileme bedelleri (Kül özü), seviye 1..5 (T)
+const WEAPON_COSTS := [20, 35, 50, 70, 90]
 const GameState := preload("res://scripts/game_state.gd")
 const AUTOSAVE_EVERY := 15.0
 
@@ -36,6 +39,8 @@ var _next_wave_timer := 0.0
 var _respawning := false
 var _was_safe := true
 var _autosave_t := AUTOSAVE_EVERY
+var villagers: Node3D
+var _talk_id := ""
 
 
 func _ready() -> void:
@@ -45,6 +50,11 @@ func _ready() -> void:
 	world = Node3D.new()
 	world.set_script(WorldScript)
 	add_child(world)
+
+	villagers = Node3D.new()
+	villagers.set_script(Villagers)
+	add_child(villagers)
+	world.hearth_level_changed.connect(func(l): villagers.set_hearth_level(l))
 
 	player = CharacterBody3D.new()
 	player.set_script(PlayerScript)
@@ -81,6 +91,7 @@ func _ready() -> void:
 			var hl := int(d.get("hearth_level", 1))
 			if hl != world.hearth_level:
 				world.set_hearth_level(hl)
+				villagers.set_hearth_level(hl)
 			hud.toast("Kayıt yüklendi")
 	player.leveled_up.connect(func(_l, _u): save_now())
 
@@ -155,7 +166,7 @@ func _near_hearth() -> bool:
 
 func _update_hearth() -> void:
 	if not _near_hearth():
-		hud.set_prompt("")
+		_update_villagers()
 		return
 	var lines := []
 	if player.shards > 0:
@@ -169,6 +180,9 @@ func _update_hearth() -> void:
 	hud.set_prompt("\n".join(lines))
 
 	if Input.is_action_just_pressed("interact"):
+		var l: String = villagers.next_line("elara")
+		if l != "":
+			hud.show_dialog("Rahibe Elara", l)
 		if player.shards > 0 and world.hearth_level < 6:
 			player.shards -= 1
 			world.set_hearth_level(world.hearth_level + 1)
@@ -188,6 +202,39 @@ func _update_hearth() -> void:
 			player.potion_max += 1
 			player.refill_potions()
 			hud.toast("İksir kapasitesi %d" % player.potion_max)
+			save_now()
+		else:
+			hud.toast("Yeterli Kül özü yok")
+
+
+func _update_villagers() -> void:
+	var id: String = villagers.nearest(player.global_position)
+	if id == "":
+		hud.set_prompt("")
+		if _talk_id != "":
+			_talk_id = ""
+			hud.hide_dialog()
+		return
+	var lines := ["[E] %s ile konuş" % villagers.display_name(id)]
+	if id == "mira":
+		if player.weapon_level < player.WEAPON_MAX:
+			lines.append("[G] Şafak Dişi'ni bile: Sv %d → %d, hasar +%%10 (%d Kül özü, sende %d)" % [
+				player.weapon_level, player.weapon_level + 1, WEAPON_COSTS[player.weapon_level], player.ash])
+		else:
+			lines.append("Şafak Dişi en keskin hâlinde (Sv %d)" % player.weapon_level)
+	hud.set_prompt("\n".join(lines))
+	if Input.is_action_just_pressed("interact"):
+		_talk_id = id
+		villagers.face(id, player.global_position)
+		hud.show_dialog(villagers.display_name(id), villagers.next_line(id))
+	if id == "mira" and Input.is_action_just_pressed("upgrade") and player.weapon_level < player.WEAPON_MAX:
+		var cost: int = WEAPON_COSTS[player.weapon_level]
+		if player.ash >= cost:
+			player.ash -= cost
+			player.weapon_level += 1
+			player.inventory_changed.emit()
+			FX.ring(self, player.global_position, Color(1.0, 0.7, 0.3, 0.8), 2.0, 0.5, true)
+			hud.show_dialog("Demirci Mira", "Al bakalım. Pas gitti, ışık kaldı. (Şafak Dişi Sv %d)" % player.weapon_level)
 			save_now()
 		else:
 			hud.toast("Yeterli Kül özü yok")

@@ -46,6 +46,9 @@ var skill_points := 0
 var ash := 0
 var shards := 0
 var potion_max := 3
+var weapon_level := 0  # Mira'nın bilediği silah: her seviye +%10 hasar (T)
+const WEAPON_MAX := 5
+const WEAPON_BONUS := 0.10
 var potions := 3
 const POTION_HEAL := 0.4  # en fazla canın %40'ı (T)
 const POTION_CD := 1.0
@@ -301,7 +304,7 @@ func _enemy_near_aim(max_dist: float) -> Node3D:
 # ---------------------------------------------------------------- Hasar
 
 func damage_mult() -> float:
-	return 1.0 + AttackData.DMG_PER_LEVEL * (level - 1)
+	return (1.0 + AttackData.DMG_PER_LEVEL * (level - 1)) * (1.0 + WEAPON_BONUS * weapon_level)
 
 
 func crit_chance() -> float:
@@ -704,7 +707,7 @@ func save_state() -> Dictionary:
 	return {
 		"class_id": class_id, "level": level, "xp": xp, "skill_points": skill_points,
 		"skill_levels": skill_levels.duplicate(), "ash": ash, "shards": shards,
-		"potion_max": potion_max, "has_mount": has_mount,
+		"potion_max": potion_max, "has_mount": has_mount, "weapon_level": weapon_level,
 	}
 
 
@@ -724,6 +727,7 @@ func load_state(d: Dictionary) -> void:
 	potion_max = int(d.get("potion_max", 3))
 	potions = potion_max
 	has_mount = bool(d.get("has_mount", false))
+	weapon_level = clampi(int(d.get("weapon_level", 0)), 0, WEAPON_MAX)
 	max_health = AttackData.STATS[class_id]["hp"] + AttackData.HP_PER_LEVEL * (level - 1)
 	health = max_health
 	health_changed.emit(health, max_health)
