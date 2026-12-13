@@ -106,10 +106,15 @@ static func build(class_id: String) -> Node3D:
 			p.rings = 3
 			_add(root, p, _mat(Color("9a958c")), Vector3(x, 1.04, 0))
 
-	# Kollar ve eller
-	for x in [-0.34, 0.34]:
-		_add(root, _box(0.13, 0.46, 0.14), _mat(look["main"]), Vector3(x, 0.82, 0))
-		_add(root, _sphere(0.075), _mat(SKIN), Vector3(x, 0.55, -0.02))
+	# Kollar ve eller: omuzdan dönen eklemler (ArmR / ArmL), vuruş animasyonları bunları döndürür.
+	# Kol aşağı sarkar; eklemin X dönüşü +90° iken kol tam öne uzanır.
+	for side in [["ArmL", -0.34], ["ArmR", 0.34]]:
+		var arm := Node3D.new()
+		arm.name = side[0]
+		arm.position = Vector3(side[1], 1.03, 0)
+		root.add_child(arm)
+		_add(arm, _box(0.13, 0.46, 0.14), _mat(look["main"]), Vector3(0, -0.21, 0))
+		_add(arm, _sphere(0.075), _mat(SKIN), Vector3(0, -0.48, -0.02))
 
 	_add_head(root, look)
 	_add_weapon(root, look, class_id)
@@ -170,13 +175,15 @@ static func _add_head(root: Node3D, look: Dictionary) -> void:
 static func _add_weapon(root: Node3D, look: Dictionary, class_id: String) -> void:
 	var acc: Color = look["accent"]
 	var w: String = look["weapon"]
-	var hand_r := Vector3(0.34, 0.55, -0.02)
-	var hand_l := Vector3(-0.34, 0.55, -0.02)
+	var arm_r: Node3D = root.get_node("ArmR")
+	var arm_l: Node3D = root.get_node("ArmL")
+	var hand := Vector3(0, -0.48, -0.02)  # el, kol ekleminin yerel uzayında
 	if w == "rust" or w == "sword_shield":
+		# Kılıç ele bağlı: kol aşağıdayken namlu öne ve hafif aşağı bakar
 		var s := _dawn_tooth(acc)
-		s.position = hand_r
-		s.rotation_degrees = Vector3(-40, 0, 0)
-		root.add_child(s)
+		s.position = hand
+		s.rotation_degrees = Vector3(-100, 0, 0)
+		arm_r.add_child(s)
 	else:
 		# Şafak Dişi her yolda sırtta, kınında taşınır
 		var back := _dawn_tooth(acc)
@@ -224,11 +231,11 @@ static func _add_weapon(root: Node3D, look: Dictionary, class_id: String) -> voi
 			for i in 3:
 				_add(root, _box(0.03, 0.1, 0.03), _glow(acc, 1.2), Vector3(0.22 + i * 0.03, 1.22, 0.38))
 		"daggers":
-			for hand in [hand_r, hand_l]:
+			for arm in [arm_r, arm_l]:
 				var d := Node3D.new()
 				d.position = hand
-				d.rotation_degrees = Vector3(-70, 0, 0)
-				root.add_child(d)
+				d.rotation_degrees = Vector3(-100, 0, 0)
+				arm.add_child(d)
 				_add(d, _box(0.05, 0.08, 0.06), _mat(WOOD), Vector3(0, 0, 0))
 				var blade := PrismMesh.new()
 				blade.size = Vector3(0.07, 0.36, 0.02)

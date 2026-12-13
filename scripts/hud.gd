@@ -37,7 +37,7 @@ func _ready() -> void:
 	box.add_child(_score_label)
 
 	var help := _make_label(14)
-	help.text = "WASD: hareket   Fare: nişan   Sol tık: saldırı   Sağ tık / Boşluk: atılma   Shift C X Z: yetenekler   L: yetenek seviyesi (test)   Esc: ana menü"
+	help.text = "WASD: hareket   Fare: nişan   Sol tık: kombo 1-2-3   Sağ tık: sert vuruş   Boşluk: atılma   Shift C X Z: yetenekler   L: yetenek seviyesi (test)   Esc: ana menü"
 	help.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	help.position = Vector2(20, -36)
 	help.modulate = Color(1, 1, 1, 0.75)
