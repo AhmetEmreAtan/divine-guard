@@ -55,6 +55,7 @@ func _setup_input() -> void:
 		"move_right": [KEY_D, KEY_RIGHT],
 		"attack": [KEY_J],
 		"dash": [KEY_SPACE, KEY_K],
+		"heavy_attack": [KEY_U],
 		"skill_speed": [KEY_SHIFT],
 		"skill_heal": [KEY_C],
 		"skill_burst": [KEY_X],
@@ -73,9 +74,10 @@ func _setup_input() -> void:
 	var mouse := InputEventMouseButton.new()
 	mouse.button_index = MOUSE_BUTTON_LEFT
 	InputMap.action_add_event("attack", mouse)
+	# Sağ tık: sert vuruş (atılma Boşluk'ta)
 	var rmouse := InputEventMouseButton.new()
 	rmouse.button_index = MOUSE_BUTTON_RIGHT
-	InputMap.action_add_event("dash", rmouse)
+	InputMap.action_add_event("heavy_attack", rmouse)
 
 
 func _build_environment() -> void:

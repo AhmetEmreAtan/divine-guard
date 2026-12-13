@@ -1,5 +1,5 @@
 extends CharacterBody3D
-## Oyuncu (Alden): WASD ile hareket, fareye dönme, kılıç savurma,
+## Oyuncu (Alden): WASD ile hareket, fareye dönme, sol tıkla 1-2-3 kombo, sağ tıkla sert vuruş,
 ## atılma (dash), can ve dört ilahi yetenek (Shift, C, X, Z).
 
 signal health_changed(current: float, maximum: float)
@@ -14,10 +14,18 @@ const ACCEL := 40.0
 const DASH_SPEED := 22.0
 const DASH_TIME := 0.16
 const DASH_COOLDOWN := 0.7
-const ATTACK_COOLDOWN := 0.32
-const ATTACK_RANGE := 2.6
-const ATTACK_ARC_DEG := 120.0
-const ATTACK_DAMAGE := 10.0
+
+## Vuruş tablosu. Denge için sadece bu sayıları değiştirmek yeterli.
+## windup: hazırlık (sn), active: vuruş anı, recover: toparlanma, dmg: hasar, reach: menzil (m),
+## arc: vuruş açısı (derece), knock: geri itme çarpanı, lunge: öne atılma hızı, move: saldırırken hız çarpanı
+const COMBO := [
+	{"name": "Yatay kesik", "windup": 0.07, "active": 0.12, "recover": 0.12, "dmg": 10.0, "reach": 2.6, "arc": 120.0, "knock": 1.0, "lunge": 3.0, "move": 0.45},
+	{"name": "Ters kesik", "windup": 0.07, "active": 0.12, "recover": 0.12, "dmg": 12.0, "reach": 2.6, "arc": 120.0, "knock": 1.0, "lunge": 3.0, "move": 0.45},
+	{"name": "Tepeden vuruş", "windup": 0.16, "active": 0.1, "recover": 0.24, "dmg": 20.0, "reach": 3.0, "arc": 70.0, "knock": 1.6, "lunge": 7.0, "move": 0.2},
+]
+const HEAVY := {"name": "Sert vuruş", "windup": 0.45, "active": 0.1, "recover": 0.35, "dmg": 35.0, "reach": 3.2, "arc": 160.0, "knock": 2.2, "lunge": 4.0, "move": 0.15}
+const COMBO_WINDOW := 0.45  # vuruş bitince bir sonraki adıma geçmek için süre; geçerse kombo 1'e döner
+const HEAVY_COOLDOWN := 0.6
 
 var camera: Camera3D
 var max_health := 100.0
@@ -27,7 +35,13 @@ var facing := Vector3.FORWARD
 var _dash_timer := 0.0
 var _dash_cd := 0.0
 var _dash_dir := Vector3.ZERO
-var _attack_cd := 0.0
+var _attack: Dictionary = {}  # şu anki vuruş (boşsa saldırmıyor)
+var _attack_t := 0.0  # vuruşun başından beri geçen süre
+var _attack_hit_done := false
+var _combo_step := 0  # sıradaki kombo adımı (0, 1, 2)
+var _combo_timer := 0.0
+var _queued := ""  # vuruş sürerken basılan bir sonraki saldırı ("light" / "heavy")
+var _heavy_cd := 0.0
 var _invuln := 0.0
 var _dead := false
 
@@ -42,7 +56,10 @@ var _aura_mesh: MeshInstance3D
 
 var _visual: Node3D
 var _speed_light: OmniLight3D
-var _sword_pivot: Node3D
+var _model: Node3D
+var _arm_r: Node3D
+var _arm_l: Node3D
+var _anim: Tween
 
 
 func _ready() -> void:
@@ -63,7 +80,10 @@ func _ready() -> void:
 	add_child(_visual)
 
 	# 3D Alden modeli: seçilen ilahi yola göre kıyafet ve silah değişir (yüzü -Z'ye bakar)
-	_visual.add_child(CharacterModel.build(GameState.selected_class))
+	_model = CharacterModel.build(GameState.selected_class)
+	_visual.add_child(_model)
+	_arm_r = _model.get_node("ArmR")
+	_arm_l = _model.get_node("ArmL")
 
 	# Divine Speed açıkken karakterin etrafında yanan altın ışık
 	_speed_light = OmniLight3D.new()
@@ -73,21 +93,6 @@ func _ready() -> void:
 	_speed_light.position.y = 1.0
 	_speed_light.visible = false
 	_visual.add_child(_speed_light)
-
-	# Kılıç savurma izi
-	_sword_pivot = Node3D.new()
-	_sword_pivot.position.y = 0.9
-	_visual.add_child(_sword_pivot)
-	var blade := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(0.12, 0.06, 1.5)
-	blade.mesh = bm
-	blade.position = Vector3(0.0, 0.0, -1.05)
-	# Savurma izi: kılıcın bıraktığı yarı saydam ışık
-	blade.material_override = _glow_material(Color(1.0, 0.9, 0.6, 0.45))
-	_sword_pivot.add_child(blade)
-	_sword_pivot.rotation_degrees.y = 60.0
-	_sword_pivot.visible = false
 
 	# Guardian Aura görseli: karakteri saran yarı saydam altın küre
 	_aura_mesh = MeshInstance3D.new()
@@ -109,7 +114,8 @@ func _physics_process(delta: float) -> void:
 	if _dead:
 		return
 	_dash_cd = max(_dash_cd - delta, 0.0)
-	_attack_cd = max(_attack_cd - delta, 0.0)
+	_heavy_cd = max(_heavy_cd - delta, 0.0)
+	_combo_timer = max(_combo_timer - delta, 0.0)
 	_invuln = max(_invuln - delta, 0.0)
 	_update_skills(delta)
 
@@ -131,21 +137,27 @@ func _physics_process(delta: float) -> void:
 		_dash_timer -= delta
 		velocity = _dash_dir * DASH_SPEED
 	else:
-		var target_vel := move_dir * SPEED * (1.0 + (_speed_bonus if speed_timer > 0.0 else 0.0))
+		var move_mul: float = _attack["move"] if not _attack.is_empty() else 1.0
+		var target_vel := move_dir * SPEED * move_mul * (1.0 + (_speed_bonus if speed_timer > 0.0 else 0.0))
 		velocity.x = move_toward(velocity.x, target_vel.x, ACCEL * delta)
 		velocity.z = move_toward(velocity.z, target_vel.z, ACCEL * delta)
 	velocity.y = 0.0
 	move_and_slide()
 	global_position.y = 0.0
 
-	if Input.is_action_just_pressed("attack") and _attack_cd <= 0.0:
-		_attack()
+	if Input.is_action_just_pressed("attack"):
+		_request_attack("light")
+	if Input.is_action_just_pressed("heavy_attack"):
+		_request_attack("heavy")
+	_update_attack(delta)
 
 	# Hasar sonrası yanıp sönme
 	_visual.visible = not (_invuln > 0.0 and _dash_timer <= 0.0 and int(_invuln * 20) % 2 == 0)
 
 
 func _update_facing(move_dir: Vector3) -> void:
+	if not _attack.is_empty():
+		return  # vuruş sırasında yön kilitli
 	var aim: Variant = _mouse_ground_point()
 	if aim != null:
 		var to: Vector3 = aim - global_position
@@ -154,7 +166,8 @@ func _update_facing(move_dir: Vector3) -> void:
 			facing = to.normalized()
 	elif move_dir.length() > 0.1:
 		facing = move_dir.normalized()
-	_visual.rotation.y = atan2(-facing.x, -facing.z)
+	if _attack.is_empty():
+		_visual.rotation.y = atan2(-facing.x, -facing.z)
 
 
 func _mouse_ground_point() -> Variant:
@@ -171,31 +184,184 @@ func _mouse_ground_point() -> Variant:
 	return from + dir * t
 
 
-func _attack() -> void:
-	_attack_cd = ATTACK_COOLDOWN
-	_swing_visual()
-	var half_arc := deg_to_rad(ATTACK_ARC_DEG) / 2.0
+# ---------------------------------------------------------------- Vuruşlar
+
+func _request_attack(kind: String) -> void:
+	if _dead or _dash_timer > 0.0:
+		return
+	if not _attack.is_empty():
+		_queued = kind  # vuruş bitince sıradaki saldırı hemen başlar
+		return
+	_start_attack(kind)
+
+
+func _start_attack(kind: String) -> void:
+	if kind == "heavy":
+		if _heavy_cd > 0.0:
+			return
+		_attack = HEAVY.duplicate()
+		_attack["kind"] = "heavy"
+		_combo_step = 0
+	else:
+		if _combo_timer <= 0.0:
+			_combo_step = 0
+		_attack = COMBO[_combo_step].duplicate()
+		_attack["kind"] = "light"
+		_attack["step"] = _combo_step
+	_attack_t = 0.0
+	_attack_hit_done = false
+	_queued = ""
+	# Fareye dön, sonra vuruş boyunca yön kilitli
+	var aim: Variant = _mouse_ground_point()
+	if aim != null:
+		var to: Vector3 = aim - global_position
+		to.y = 0
+		if to.length() > 0.3:
+			facing = to.normalized()
+	_visual.rotation.y = atan2(-facing.x, -facing.z)
+	_play_attack_anim(kind)
+
+
+func _update_attack(delta: float) -> void:
+	if _attack.is_empty():
+		return
+	_attack_t += delta
+	var a := _attack
+	if not _attack_hit_done and _attack_t >= a["windup"]:
+		_attack_hit_done = true
+		velocity += facing * a["lunge"]
+		_deal_hit(a)
+	if _attack_t >= a["windup"] + a["active"] + a["recover"]:
+		var was_heavy: bool = a["kind"] == "heavy"
+		_attack = {}
+		if was_heavy:
+			_heavy_cd = HEAVY_COOLDOWN
+		else:
+			_combo_step = (_combo_step + 1) % COMBO.size()
+			_combo_timer = COMBO_WINDOW
+		if _queued != "":
+			_start_attack(_queued)
+		else:
+			_rest_pose()
+
+
+func _deal_hit(a: Dictionary) -> void:
+	var half_arc := deg_to_rad(a["arc"]) / 2.0
 	var hit_any := false
 	for enemy in get_tree().get_nodes_in_group("enemies"):
 		var to: Vector3 = enemy.global_position - global_position
 		to.y = 0
-		if to.length() > ATTACK_RANGE + enemy.radius:
+		if to.length() > a["reach"] + enemy.radius:
 			continue
 		if to.length() > 0.01 and facing.angle_to(to.normalized()) > half_arc:
 			continue
-		enemy.take_hit(ATTACK_DAMAGE, to.normalized())
+		var dir := to.normalized() if to.length() > 0.01 else facing
+		enemy.take_hit(a["dmg"], dir * a["knock"])
 		hit_any = true
-	if hit_any and camera and camera.has_method("shake"):
-		camera.shake(0.12)
+	if camera and camera.has_method("shake"):
+		var strong: bool = a["kind"] == "heavy" or a.get("step", 0) == 2
+		if hit_any or strong:
+			camera.shake(0.35 if a["kind"] == "heavy" else (0.2 if strong else 0.1))
+	if a["kind"] == "heavy":
+		_ring_effect(Color(1.0, 0.85, 0.4, 0.8), a["reach"], 0.3)
 
 
-func _swing_visual() -> void:
-	_sword_pivot.visible = true
-	_sword_pivot.rotation_degrees.y = 65.0
-	var tw := create_tween()
-	tw.tween_property(_sword_pivot, "rotation_degrees:y", -65.0, 0.13).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.tween_interval(0.06)
-	tw.tween_callback(func(): _sword_pivot.visible = false)
+## Kol ve gövde animasyonu. Kol ekleminde X+ kolu öne kaldırır, Y+ kolu sola (karakterin solu) çevirir.
+func _play_attack_anim(kind: String) -> void:
+	if _anim:
+		_anim.kill()
+	_anim = create_tween()
+	var a := _attack
+	var w: float = a["windup"]
+	var act: float = a["active"]
+	var rec: float = a["recover"]
+	var step: int = a.get("step", -1)
+	var tw := _anim
+	match [kind, step]:
+		["light", 0]:
+			# 1: sağdan sola yatay kesik
+			tw.tween_property(_arm_r, "rotation_degrees", Vector3(40, -85, -20), w).set_ease(Tween.EASE_OUT)
+			tw.parallel().tween_property(_model, "rotation_degrees:y", -25.0, w)
+			tw.tween_callback(_slash_arc.bind(-70.0, 70.0, 2.4, 0.0, act))
+			tw.tween_property(_arm_r, "rotation_degrees", Vector3(40, 75, 10), act).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			tw.parallel().tween_property(_model, "rotation_degrees:y", 25.0, act)
+		["light", 1]:
+			# 2: soldan sağa yükselen ters kesik
+			tw.tween_property(_arm_r, "rotation_degrees", Vector3(30, 80, 20), w).set_ease(Tween.EASE_OUT)
+			tw.parallel().tween_property(_model, "rotation_degrees:y", 30.0, w)
+			tw.tween_callback(_slash_arc.bind(70.0, -70.0, 2.4, -15.0, act))
+			tw.tween_property(_arm_r, "rotation_degrees", Vector3(70, -80, -25), act).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			tw.parallel().tween_property(_model, "rotation_degrees:y", -30.0, act)
+		["light", 2]:
+			# 3: kılıcı başın üstüne kaldırıp tepeden indirme
+			tw.tween_property(_arm_r, "rotation_degrees", Vector3(165, 15, 0), w).set_ease(Tween.EASE_OUT)
+			tw.parallel().tween_property(_arm_l, "rotation_degrees", Vector3(120, -20, 0), w)
+			tw.parallel().tween_property(_model, "rotation_degrees:x", 8.0, w)
+			tw.tween_callback(_slash_arc.bind(-95.0, 20.0, 2.6, 90.0, act))
+			tw.tween_property(_arm_r, "rotation_degrees", Vector3(15, 5, 0), act).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+			tw.parallel().tween_property(_arm_l, "rotation_degrees", Vector3(20, 0, 0), act)
+			tw.parallel().tween_property(_model, "rotation_degrees:x", -14.0, act)
+		_:
+			# Sert vuruş: uzun hazırlık (kılıç parlar, gövde geriye yaslanır), sonra yere çakma
+			tw.tween_property(_arm_r, "rotation_degrees", Vector3(175, -30, 0), w).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+			tw.parallel().tween_property(_arm_l, "rotation_degrees", Vector3(140, 20, 0), w)
+			tw.parallel().tween_property(_model, "rotation_degrees", Vector3(14, 35, 0), w)
+			tw.parallel().tween_callback(func(): _speed_light.visible = true)
+			tw.tween_callback(_slash_arc.bind(-80.0, 80.0, 3.2, 0.0, act))
+			tw.tween_property(_arm_r, "rotation_degrees", Vector3(10, 60, 0), act).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_IN)
+			tw.parallel().tween_property(_arm_l, "rotation_degrees", Vector3(30, 0, 0), act)
+			tw.parallel().tween_property(_model, "rotation_degrees", Vector3(-18, -35, 0), act)
+			tw.tween_callback(func(): _speed_light.visible = speed_timer > 0.0)
+	# Toparlanma: kombo sürerken poz yerinde kalır, sonra _rest_pose dinlenmeye döndürür
+	tw.tween_interval(rec * 0.5)
+
+
+func _rest_pose() -> void:
+	if _anim:
+		_anim.kill()
+	_anim = create_tween().set_parallel(true)
+	_anim.tween_property(_arm_r, "rotation_degrees", Vector3.ZERO, 0.15)
+	_anim.tween_property(_arm_l, "rotation_degrees", Vector3.ZERO, 0.15)
+	_anim.tween_property(_model, "rotation_degrees", Vector3.ZERO, 0.15)
+
+
+## Kılıcın arkasında bıraktığı yarım ay şeklinde ışık izi.
+## from/to: karakterin önüne göre açı (derece, + sol), tilt: izin eğimi (90 = dikey), time: süpürme süresi.
+func _slash_arc(from_deg: float, to_deg: float, radius: float, tilt: float, time: float) -> void:
+	var holder := Node3D.new()
+	holder.position = Vector3(0, 0.9, 0)
+	holder.rotation_degrees = Vector3(0, 0, tilt)
+	_visual.add_child(holder)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var n := 16
+	var inner := radius * 0.45
+	for i in n:
+		var t0 := float(i) / n
+		var t1 := float(i + 1) / n
+		var a0 := deg_to_rad(lerp(from_deg, to_deg, t0))
+		var a1 := deg_to_rad(lerp(from_deg, to_deg, t1))
+		var p0 := Vector3(-sin(a0), 0, -cos(a0))
+		var p1 := Vector3(-sin(a1), 0, -cos(a1))
+		# Kılıcın ucuna doğru kalınlaşan iz
+		var w0 := lerpf(inner, radius * 0.8, t0)
+		var w1 := lerpf(inner, radius * 0.8, t1)
+		st.add_vertex(p0 * w0)
+		st.add_vertex(p0 * radius)
+		st.add_vertex(p1 * radius)
+		st.add_vertex(p0 * w0)
+		st.add_vertex(p1 * radius)
+		st.add_vertex(p1 * w1)
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	var mat := _glow_material(Color(1.0, 0.9, 0.55, 0.6))
+	mi.material_override = mat
+	holder.add_child(mi)
+	holder.scale = Vector3(0.6, 1, 0.6)
+	var tw := holder.create_tween()
+	tw.tween_property(holder, "scale", Vector3.ONE, time).set_ease(Tween.EASE_OUT)
+	tw.tween_property(mat, "albedo_color:a", 0.0, 0.15)
+	tw.tween_callback(holder.queue_free)
 
 
 func take_damage(amount: float, from_dir: Vector3) -> void:
