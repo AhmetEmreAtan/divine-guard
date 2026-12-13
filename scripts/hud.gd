@@ -100,7 +100,7 @@ func _ready() -> void:
 	_build_item_bar(root)
 	_build_tooltip(root)
 
-	_help = _label("WASD hareket · Fare nişan · Sol tık kombo · Sağ tık ağır saldırı · Boşluk zıplama · Ctrl/Q atılma · Shift C X Z yetenekler · 1 iksir · E Ocak · V binek · T karakter ağacı · P müzik (-/+ ses) · L +1 seviye (test) · Esc menü", 13, TEXT)
+	_help = _label("WASD hareket · Fare nişan · Sol tık kombo · Sağ tık ağır saldırı · Boşluk zıplama · Ctrl/Q atılma · Shift C X Z yetenekler · 1 iksir · E Ocak · V binek · T karakter ağacı · I silahlar · P müzik (-/+ ses) · L +1 seviye (test) · Esc menü", 13, TEXT)
 	_help.position = Vector2(16, 10)
 	_help.modulate.a = 0.8
 	root.add_child(_help)

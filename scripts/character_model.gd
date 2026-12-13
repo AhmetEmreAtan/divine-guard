@@ -240,6 +240,7 @@ static func _add_weapon(root: Node3D, look: Dictionary, class_id: String) -> voi
 	match w:
 		"sword_shield":
 			var shield := Node3D.new()
+			shield.name = "Shield"
 			shield.position = Vector3(-0.47, 0.75, -0.05)
 			shield.rotation_degrees = Vector3(0, 0, 90)
 			root.add_child(shield)
