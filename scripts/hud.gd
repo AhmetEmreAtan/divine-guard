@@ -26,6 +26,12 @@ var _score := 0
 var _stats_label: Label
 var _buff_row: HBoxContainer
 var _buffs := {}
+var _tip: PanelContainer
+var _tip_title: Label
+var _tip_key: Label
+var _tip_body: Label
+var _tip_stats: Label
+var _tip_for: Control
 var _slots := []  # her biri: {def, icon, shade, cd_label, sub_label, frame}
 var _center: Label
 var _help: Label
@@ -95,8 +101,9 @@ func _ready() -> void:
 	_build_portrait(root)
 	_build_action_bar(root)
 	_build_item_bar(root)
+	_build_tooltip(root)
 
-	_help = _label("WASD hareket · Fare nişan · Sol tık kombo · Sağ tık ağır saldırı · Boşluk zıplama · Ctrl/Q atılma · Shift C X Z yetenekler · 1 iksir · E Ocak · V binek · T karakter ağacı · L +1 seviye (test) · Esc menü", 13, TEXT)
+	_help = _label("WASD hareket · Fare nişan · Sol tık kombo · Sağ tık ağır saldırı · Boşluk zıplama · Ctrl/Q atılma · Shift C X Z yetenekler · 1 iksir · E Ocak · V binek · T karakter ağacı · I silahlar · P müzik (-/+ ses) · L +1 seviye (test) · Esc menü", 13, TEXT)
 	_help.position = Vector2(16, 10)
 	_help.modulate.a = 0.8
 	root.add_child(_help)
@@ -344,7 +351,9 @@ func _make_slot(parent: Control, def: Dictionary, pos: Vector2, locked := false,
 	var holder := Control.new()
 	holder.position = pos
 	holder.size = Vector2(SLOT, SLOT)
-	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.mouse_filter = Control.MOUSE_FILTER_PASS
+	holder.mouse_entered.connect(func(): _show_tip(def, holder))
+	holder.mouse_exited.connect(func(): if _tip_for == holder: _hide_tip())
 	parent.add_child(holder)
 	var icon := Control.new()
 	icon.set_script(SkillIcon)
@@ -400,9 +409,9 @@ func _build_item_bar(root: Control) -> void:
 	frame.gem_color = Color("3fa86a")
 	root.add_child(frame)
 	var items := [
-		[{"kind": "potion", "key": "1", "name": "Can iksiri"}, Color("d8343f")],
-		[{"kind": "potion", "key": "2", "name": "Işık iksiri"}, Color("e0a030")],
-		[{"kind": "mount", "key": "V", "name": "Kül Kısrak"}, Color("c9a27e")],
+		[{"kind": "potion", "key": "1", "name": "Can iksiri", "id": "potion"}, Color("d8343f")],
+		[{"kind": "potion", "key": "2", "name": "Işık iksiri", "id": "potion2"}, Color("e0a030")],
+		[{"kind": "mount", "key": "V", "name": "Kül Kısrak", "id": "mount"}, Color("c9a27e")],
 	]
 	for i in items.size():
 		var s := _make_slot(frame, items[i][0], Vector2(20 + i * (SLOT + 14), 28), i != 0, items[i][1])
@@ -815,7 +824,7 @@ func _build_skill_panel(_root: Control) -> void:
 	_build_skills_page(_tab_pages[1])
 	_build_virtue_page(_tab_pages[2])
 
-	var hint := _txt("Tab  sekme değiştir      1-4  puan harca      Tıklayarak da harcayabilirsin", 13, UI_MUTED)
+	var hint := _txt("Tab  sekme      1-4  puan harca      Oyunda alttaki simgelerin üzerine gelince de açıklama çıkar", 13, UI_MUTED)
 	_place(frame, hint, Vector2(x0, PANEL_H - 42), Vector2(600, 24))
 	_set_tab(0)
 
@@ -926,10 +935,13 @@ func _build_skills_page(page: Control) -> void:
 			pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			_place(card, pip, Vector2(page.size.x - 250 + k * 26, 20), Vector2(20, 8))
 			pips.append(pip)
-		var cur := _txt("", 13, UI_TEXT)
-		_place(card, cur, Vector2(88, 42), Vector2(page.size.x - 200, 22))
-		var nxt := _txt("", 13, UI_MUTED)
-		_place(card, nxt, Vector2(88, 64), Vector2(page.size.x - 200, 22))
+		var guide := _txt(SkillData.GUIDE.get(id, d["desc"]), 13, UI_TEXT)
+		guide.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+		_place(card, guide, Vector2(88, 38), Vector2(page.size.x - 190, 36))
+		var cur := _txt("", 12, Color(_accent.lightened(0.3), 0.95))
+		_place(card, cur, Vector2(88, ch - 42), Vector2(page.size.x - 190, 18))
+		var nxt := _txt("", 12, UI_MUTED)
+		_place(card, nxt, Vector2(88, ch - 23), Vector2(page.size.x - 190, 18))
 		var btn := _plus_btn(card, Vector2(page.size.x - 64, (ch - 60) / 2), i + 1, _spend.bind(id))
 		_panel_rows.append({"id": id, "icon": ic, "pips": pips, "cur": cur, "next": nxt, "btn": btn, "unlock": SkillData.UNLOCK[i]})
 
@@ -1116,12 +1128,12 @@ func _refresh_panel() -> void:
 		for k in r["pips"].size():
 			r["pips"][k].add_theme_stylebox_override("panel", _flat(_accent if k < lv else Color(1, 1, 1, 0.1), 4))
 		if lv <= 0:
-			r["cur"].text = SkillData.SKILLS[id]["desc"]
-			r["next"].text = "Karakter seviyesi %d'de açılır" % r["unlock"]
+			r["cur"].text = "Karakter seviyesi %d'de açılır" % r["unlock"]
+			r["next"].text = "Sv 1:  %s" % _fmt_stats(levels[0])
 			r["btn"].disabled = true
 		else:
-			r["cur"].text = "Sv %d:  %s" % [lv, _fmt_stats(levels[lv - 1])]
-			r["next"].text = ("Sv %d:  %s" % [lv + 1, _fmt_stats(levels[lv])]) if lv < SkillData.MAX_LEVEL else "En yüksek seviye"
+			r["cur"].text = "Şu an Sv %d:  %s" % [lv, _fmt_stats(levels[lv - 1])]
+			r["next"].text = ("Sv %d olunca:  %s" % [lv + 1, _fmt_stats(levels[lv])]) if lv < SkillData.MAX_LEVEL else "En yüksek seviyede"
 			r["btn"].disabled = player.skill_points <= 0 or lv >= SkillData.MAX_LEVEL
 
 	for c in _virtue_cols:
@@ -1161,3 +1173,101 @@ func _refresh_panel() -> void:
 	var cost: int = player.reset_cost()
 	_reset_btn.disabled = not player.near_hearth or player.ash < cost
 	_reset_info.text = ("%d Kül özü" % cost) + ("" if player.near_hearth else "  ·  yalnızca Ocak'ta")
+
+
+# ---------------------------------------------------------------- Yetenek açıklama kartı (simge üzerine gelince)
+
+func _build_tooltip(root: Control) -> void:
+	_tip = PanelContainer.new()
+	var sb := _flat(Color(0.07, 0.08, 0.105, 0.97), 12, Color(1, 1, 1, 0.12), 1)
+	sb.content_margin_left = 16
+	sb.content_margin_right = 16
+	sb.content_margin_top = 12
+	sb.content_margin_bottom = 14
+	sb.shadow_color = Color(0, 0, 0, 0.5)
+	sb.shadow_size = 12
+	_tip.add_theme_stylebox_override("panel", sb)
+	_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tip.visible = false
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tip.add_child(box)
+	var head := HBoxContainer.new()
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(head)
+	_tip_title = _txt("", 17, UI_TEXT)
+	_tip_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(_tip_title)
+	_tip_key = _txt("", 13, _accent, HORIZONTAL_ALIGNMENT_RIGHT)
+	head.add_child(_tip_key)
+	_tip_body = _txt("", 14, UI_TEXT)
+	_tip_body.autowrap_mode = TextServer.AUTOWRAP_WORD
+	_tip_body.custom_minimum_size = Vector2(360, 0)
+	box.add_child(_tip_body)
+	_tip_stats = _txt("", 12, UI_MUTED)
+	_tip_stats.autowrap_mode = TextServer.AUTOWRAP_WORD
+	_tip_stats.custom_minimum_size = Vector2(360, 0)
+	box.add_child(_tip_stats)
+	# Kendi katmanında: Ocak yazıları ve uyarılar kartın üstüne binmesin
+	var layer := CanvasLayer.new()
+	layer.layer = 40
+	add_child(layer)
+	layer.add_child(_tip)
+
+
+func _show_tip(def: Dictionary, holder: Control) -> void:
+	if _tip == null or player == null or get_tree().paused:
+		return
+	var id: String = def.get("id", "")
+	var cid: String = GameState.selected_class
+	var key: String = def.get("key", "")
+	var body := ""
+	var stats := ""
+	if id == "combo" or id == "heavy":
+		body = SkillData.BASIC_GUIDE.get(cid, SkillData.BASIC_GUIDE["kutsal_savasci"])[id]
+	elif id == "dash":
+		body = SkillData.DASH_GUIDE
+	elif id == "potion":
+		body = "Canının bir kısmını hemen yeniler. Ocak'ta iksirlerin dolar; Kül özüyle kapasiteyi artırabilirsin."
+	elif id == "potion2":
+		body = "Henüz bulunmadı. Yolculukta açılacak (yakında)."
+	elif id == "mount":
+		body = "Kül Kısrak'a binip hızlı dolaşırsın. Binek savaşmaz: saldırınca ya da hasar alınca inersin."
+	elif SkillData.SKILLS.has(id):
+		body = SkillData.GUIDE.get(id, SkillData.SKILLS[id]["desc"])
+		var lv: int = player.skill_levels.get(id, 0)
+		var levels: Array = SkillData.SKILLS[id]["levels"]
+		if lv <= 0:
+			stats = "Karakter seviyesi %d'de açılır." % def.get("unlock", 1)
+		else:
+			stats = "Sv %d/%d:  %s" % [lv, SkillData.MAX_LEVEL, _fmt_stats(levels[lv - 1])]
+			stats += "\nGüçlendirmek için T > Yetenekler"
+	if body == "":
+		return
+	_tip_title.text = def.get("name", "")
+	_tip_key.text = key
+	_tip_body.text = body
+	_tip_stats.text = stats
+	_tip_stats.visible = stats != ""
+	_tip_for = holder
+	_tip.size = Vector2.ZERO
+	_tip.visible = true
+	_place_tip.call_deferred()
+
+
+func _place_tip() -> void:
+	if _tip_for == null or not is_instance_valid(_tip_for) or not _tip.visible:
+		return
+	var vp := get_viewport().get_visible_rect().size
+	var r := _tip_for.get_global_rect()
+	var pos := Vector2(r.position.x + r.size.x / 2 - _tip.size.x / 2, r.position.y - _tip.size.y - 34)
+	pos.x = clampf(pos.x, 8, vp.x - _tip.size.x - 8)
+	pos.y = maxf(pos.y, 8)
+	_tip.position = pos
+
+
+func _hide_tip() -> void:
+	_tip_for = null
+	if _tip:
+		_tip.visible = false

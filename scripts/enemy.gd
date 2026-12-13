@@ -470,6 +470,10 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	if _state == State.DEAD:
 		return
+	if burn_t > 0.0:
+		_tick_burn(delta)
+		if _state == State.DEAD:
+			return
 	if mark_timer > 0.0:
 		mark_timer -= delta
 		_mark_mesh.rotation.y += delta * 3.0
@@ -799,6 +803,47 @@ func is_behind(pos: Vector3) -> bool:
 	if to.length() < 0.01:
 		return false
 	return forward().dot(to.normalized()) < -0.3
+
+
+## Kül Baltası: saniyede dps hasar veren yanma (vuruş gibi saldırıyı bozmaz).
+var burn_t := 0.0
+var burn_dps := 0.0
+var _burn_acc := 0.0
+
+
+func ignite(dps: float, duration: float) -> void:
+	burn_dps = maxf(burn_dps, dps)
+	burn_t = maxf(burn_t, duration)
+
+
+func _tick_burn(delta: float) -> void:
+	burn_t -= delta
+	_burn_acc += burn_dps * delta
+	if _burn_acc >= 2.0 or burn_t <= 0.0:
+		var d := _burn_acc
+		_burn_acc = 0.0
+		hp -= d
+		FX.damage_number(get_parent(), global_position, d, false, Color(1.0, 0.55, 0.2))
+		_hp_bar.visible = not is_boss
+		_hp_bar.scale.x = max(hp / max_hp, 0.0)
+		if hp <= 0.0:
+			_die()
+	if burn_t <= 0.0:
+		burn_dps = 0.0
+
+
+## Muhafız Gürzü: sıradan düşmanı kısa süre sersemletir (boss ve iriler yarım süre).
+func stun(sec: float) -> void:
+	if _state == State.DEAD:
+		return
+	if is_boss:
+		return
+	_cancel_cast()
+	_hide_warning()
+	_state = State.STAGGER
+	_timer = sec * (0.5 if is_brute else 1.0)
+	_visual.scale = Vector3.ONE
+	FX.float_text(get_parent(), global_position + Vector3(0, 2.0, 0), "Sersem", Color(1.0, 0.9, 0.5))
 
 
 func apply_mark(amp: float, duration: float) -> void:
