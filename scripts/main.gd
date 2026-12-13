@@ -17,6 +17,7 @@ const SaveGame := preload("res://scripts/save_game.gd")
 const MinimapScript := preload("res://scripts/ui/minimap.gd")
 const Villagers := preload("res://scripts/world/villagers.gd")
 const DungeonManager := preload("res://scripts/dungeon/dungeon_manager.gd")
+const MusicDirector := preload("res://scripts/music_director.gd")
 const WMap := preload("res://scripts/world/world_map.gd")
 ## Mira'nın silah bileme bedelleri (Kül özü), seviye 1..5 (T)
 const WEAPON_COSTS := [20, 35, 50, 70, 90]
@@ -112,6 +113,12 @@ func _ready() -> void:
 	dungeons.set_script(DungeonManager)
 	add_child(dungeons)
 	dungeons.setup(self)
+
+	# Müzik: duruma göre köy / keşif / zindan / dövüş / boss parçası (scripts/music_director.gd)
+	var director := Node.new()
+	director.set_script(MusicDirector)
+	director.main = self
+	add_child(director)
 
 
 func _setup_input() -> void:

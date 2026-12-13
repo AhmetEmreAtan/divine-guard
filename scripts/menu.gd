@@ -30,6 +30,7 @@ func _ready() -> void:
 	_build_title_screen()
 	_build_select_screen()
 	_show_title()
+	Music.play("menu")
 
 
 func _unhandled_input(event: InputEvent) -> void:
