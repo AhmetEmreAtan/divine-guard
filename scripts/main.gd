@@ -17,7 +17,10 @@ const SaveGame := preload("res://scripts/save_game.gd")
 const MinimapScript := preload("res://scripts/ui/minimap.gd")
 const Villagers := preload("res://scripts/world/villagers.gd")
 const DungeonManager := preload("res://scripts/dungeon/dungeon_manager.gd")
+const MusicDirector := preload("res://scripts/music_director.gd")
 const WMap := preload("res://scripts/world/world_map.gd")
+const WeaponData := preload("res://scripts/weapon_data.gd")
+const WeaponPanel := preload("res://scripts/ui/weapon_panel.gd")
 ## Mira'nın silah bileme bedelleri (Kül özü), seviye 1..5 (T)
 const WEAPON_COSTS := [20, 35, 50, 70, 90]
 const GameState := preload("res://scripts/game_state.gd")
@@ -46,6 +49,7 @@ var villagers: Node3D
 var minimap: Control
 ## Zindanlar (scripts/dungeon/): girişler, iniş/çıkış, içerideyken dalgalar durur.
 var dungeons: Node
+var weapon_panel: CanvasLayer
 var _talk_id := ""
 
 
@@ -112,6 +116,17 @@ func _ready() -> void:
 	dungeons.set_script(DungeonManager)
 	add_child(dungeons)
 	dungeons.setup(self)
+	# Silah paneli [I]: kuşanma, Mira'nın yanında satın alma
+	weapon_panel = CanvasLayer.new()
+	weapon_panel.set_script(WeaponPanel)
+	weapon_panel.player = player
+	add_child(weapon_panel)
+
+	# Müzik: duruma göre köy / keşif / zindan / dövüş / boss parçası (scripts/music_director.gd)
+	var director := Node.new()
+	director.set_script(MusicDirector)
+	director.main = self
+	add_child(director)
 
 
 func _setup_input() -> void:
@@ -136,6 +151,7 @@ func _setup_input() -> void:
 		"mount": [KEY_V],
 		"menu": [KEY_ESCAPE],
 		"map": [KEY_M],
+		"weapons": [KEY_I],
 	}
 	for action in actions:
 		if not InputMap.has_action(action):
@@ -204,7 +220,9 @@ func _update_hearth() -> void:
 
 	if Input.is_action_just_pressed("interact"):
 		var l: String = villagers.next_line("elara")
-		if l != "":
+		if _try_gift("elara"):
+			pass
+		elif l != "":
 			hud.show_dialog("Rahibe Elara", l)
 		if player.shards > 0 and world.hearth_level < 6:
 			player.shards -= 1
@@ -230,8 +248,25 @@ func _update_hearth() -> void:
 			hud.toast("Yeterli Kül özü yok")
 
 
+## Hikâye silahı: köylü, Ocak yeterince büyüdüyse silahını bir kez verir (weapon_data.gd source "story").
+func _try_gift(giver: String) -> bool:
+	if player.class_id != "kutsal_savasci":
+		return false
+	for wid in WeaponData.ORDER:
+		var w: Dictionary = WeaponData.WEAPONS[wid]
+		if w["source"] == "story" and w["giver"] == giver and world.hearth_level >= w["hearth"] and player.grant_weapon(wid):
+			hud.show_dialog(villagers.display_name(giver) if giver != "elara" else "Rahibe Elara", WeaponData.GIFT_LINES[wid])
+			FX.ring(self, player.global_position, Color(1.0, 0.9, 0.55, 0.9), 2.5, 0.6, true)
+			hud.flash("Yeni silah: %s!\n[I] Silahlar panelinden kuşan." % w["name"], 3.5)
+			save_now()
+			return true
+	return false
+
+
 func _update_villagers() -> void:
 	var id: String = villagers.nearest(player.global_position)
+	if weapon_panel and id != "mira":
+		weapon_panel.near_smith = false
 	if id == "":
 		hud.set_prompt("")
 		if _talk_id != "":
@@ -239,17 +274,22 @@ func _update_villagers() -> void:
 			hud.hide_dialog()
 		return
 	var lines := ["[E] %s ile konuş" % villagers.display_name(id)]
+	if weapon_panel:
+		weapon_panel.near_smith = id == "mira"
 	if id == "mira":
+		if player.class_id == "kutsal_savasci":
+			lines.append("[I] Silah tezgâhı: Kül özüyle silah satın al")
 		if player.weapon_level < player.WEAPON_MAX:
-			lines.append("[G] Şafak Dişi'ni bile: Sv %d → %d, hasar +%%10 (%d Kül özü, sende %d)" % [
+			lines.append("[G] Silahlarını bile: Sv %d → %d, hasar +%%10 (%d Kül özü, sende %d)" % [
 				player.weapon_level, player.weapon_level + 1, WEAPON_COSTS[player.weapon_level], player.ash])
 		else:
-			lines.append("Şafak Dişi en keskin hâlinde (Sv %d)" % player.weapon_level)
+			lines.append("Silahların en keskin hâlinde (Sv %d)" % player.weapon_level)
 	hud.set_prompt("\n".join(lines))
 	if Input.is_action_just_pressed("interact"):
 		_talk_id = id
 		villagers.face(id, player.global_position)
-		hud.show_dialog(villagers.display_name(id), villagers.next_line(id))
+		if not _try_gift(id):
+			hud.show_dialog(villagers.display_name(id), villagers.next_line(id))
 	if id == "mira" and Input.is_action_just_pressed("upgrade") and player.weapon_level < player.WEAPON_MAX:
 		var cost: int = WEAPON_COSTS[player.weapon_level]
 		if player.ash >= cost:
@@ -257,7 +297,7 @@ func _update_villagers() -> void:
 			player.weapon_level += 1
 			player.inventory_changed.emit()
 			FX.ring(self, player.global_position, Color(1.0, 0.7, 0.3, 0.8), 2.0, 0.5, true)
-			hud.show_dialog("Demirci Mira", "Al bakalım. Pas gitti, ışık kaldı. (Şafak Dişi Sv %d)" % player.weapon_level)
+			hud.show_dialog("Demirci Mira", "Al bakalım. Pas gitti, ışık kaldı. (Silahlar Sv %d)" % player.weapon_level)
 			save_now()
 		else:
 			hud.toast("Yeterli Kül özü yok")

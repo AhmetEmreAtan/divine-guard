@@ -39,6 +39,7 @@ const CONTROLS := [
 	["V", "Kül Kısrak'a bin / in"],
 	["M", "Dünya haritası"],
 	["T", "Karakter ağacı"],
+	["P · - / +", "Müzik aç-kapat · ses"],
 	["Esc", "Kaydet ve menüye dön"],
 ]
 
@@ -91,6 +92,7 @@ func _ready() -> void:
 	_build_select_screen()
 	_show_title()
 	_fade_in()
+	Music.play("menu")
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -362,7 +364,7 @@ func _build_panels() -> void:
 	_title_screen.add_child(_panel_layer)
 
 	# Kontroller
-	_controls_panel = _framed_panel("Kontroller", Vector2(520, 580))
+	_controls_panel = _framed_panel("Kontroller", Vector2(520, 606))
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 22)
@@ -380,31 +382,18 @@ func _build_panels() -> void:
 	_controls_panel.get_meta("body").add_child(note)
 
 	# Ayarlar
-	_settings_panel = _framed_panel("Ayarlar", Vector2(520, 330))
+	_settings_panel = _framed_panel("Ayarlar", Vector2(520, 370))
 	var body: VBoxContainer = _settings_panel.get_meta("body")
-	var vol_row := HBoxContainer.new()
-	vol_row.add_theme_constant_override("separation", 14)
-	var vl := _label("Ana ses", 18, Color(0.95, 0.9, 0.82))
-	vl.custom_minimum_size.x = 120
-	vl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	vol_row.add_child(vl)
-	var slider := HSlider.new()
-	slider.min_value = 0
-	slider.max_value = 100
-	slider.step = 5
-	slider.value = round(Settings.master_volume * 100)
-	slider.custom_minimum_size = Vector2(250, 28)
-	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	vol_row.add_child(slider)
-	var pct := _label("%d%%" % int(slider.value), 18, GOLD)
-	pct.custom_minimum_size.x = 60
-	vol_row.add_child(pct)
-	slider.value_changed.connect(func(v: float):
-		Settings.master_volume = v / 100.0
+	body.add_child(_volume_row("Ana ses", Settings.master_volume, func(v: float):
+		Settings.master_volume = v
 		Settings.apply_audio()
-		pct.text = "%d%%" % int(v)
-		Settings.save())
-	body.add_child(vol_row)
+		Settings.save()))
+	body.add_child(_volume_row("Müzik", 0.0 if Music.muted else Music.volume, func(v: float):
+		# Music autoload'u (P / - / + tuşlarıyla aynı ayar); bildirim göstermeden uygula
+		Music.volume = v
+		Music.muted = v <= 0.0
+		Music._apply_volume()
+		Music._save_settings()))
 
 	var fs := CheckButton.new()
 	fs.text = "Tam ekran"
@@ -430,6 +419,30 @@ func _build_panels() -> void:
 			SaveGame.clear()
 			get_tree().reload_current_scene())
 	body.add_child(erase)
+
+
+func _volume_row(title: String, value: float, on_change: Callable) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	var l := _label(title, 18, Color(0.95, 0.9, 0.82))
+	l.custom_minimum_size.x = 120
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	row.add_child(l)
+	var slider := HSlider.new()
+	slider.min_value = 0
+	slider.max_value = 100
+	slider.step = 5
+	slider.value = round(value * 100)
+	slider.custom_minimum_size = Vector2(250, 28)
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(slider)
+	var pct := _label("%d%%" % int(slider.value), 18, GOLD)
+	pct.custom_minimum_size.x = 60
+	row.add_child(pct)
+	slider.value_changed.connect(func(v: float):
+		pct.text = "%d%%" % int(v)
+		on_change.call(v / 100.0))
+	return row
 
 
 ## Bronz çerçeveli pencere: başlık + gövde (meta "body") + Kapat düğmesi. Ekranın sağ yarısında durur.

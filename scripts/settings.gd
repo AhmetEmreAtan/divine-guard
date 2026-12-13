@@ -1,5 +1,5 @@
 extends RefCounted
-## Oyuncu ayarları (ana ses, tam ekran). user://settings.cfg dosyasında saklanır; menü açılışta uygular.
+## Oyuncu ayarları (ana ses, tam ekran). Müzik sesi scripts/music.gd'de; ikisi de user://settings.cfg dosyasında saklanır; menü açılışta uygular.
 
 const PATH := "user://settings.cfg"
 
@@ -34,6 +34,7 @@ static func set_fullscreen(on: bool) -> void:
 
 static func save() -> void:
 	var cf := ConfigFile.new()
+	cf.load(PATH)  # müzik ayarları (scripts/music.gd) da aynı dosyada: üzerine yazma
 	cf.set_value("audio", "master", master_volume)
 	cf.set_value("video", "fullscreen", fullscreen)
 	cf.save(PATH)
