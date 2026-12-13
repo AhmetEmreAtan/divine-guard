@@ -34,6 +34,9 @@ var _xp := 0
 var _xp_need := 40
 var _level := 1
 var _xp_draw: Control
+var _poison_draw: Control
+var _poison := 0.0
+var _poisoned := false
 var _panel: Control
 var _panel_rows := []
 var _tab := 0
@@ -194,6 +197,15 @@ func _build_portrait(root: Control) -> void:
 	_hp_draw.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hp_draw.draw.connect(_draw_hp)
 	box.add_child(_hp_draw)
+
+	# Zehir sayacı (can çubuğunun üstünde; yalnızca zehir birikince görünür)
+	_poison_draw = Control.new()
+	_poison_draw.position = Vector2(150, 57)
+	_poison_draw.size = Vector2(290, 6)
+	_poison_draw.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_poison_draw.draw.connect(_draw_poison)
+	_poison_draw.visible = false
+	box.add_child(_poison_draw)
 
 	# Deneyim çubuğu (can çubuğunun altında)
 	_xp_draw = Control.new()
@@ -618,6 +630,24 @@ func _draw_xp() -> void:
 	var f := clampf(float(_xp) / _xp_need, 0.0, 1.0)
 	_xp_draw.draw_rect(Rect2(0, 0, s.x * f, s.y), Color(0.55, 0.75, 1.0))
 	_xp_draw.draw_rect(Rect2(0, 0, s.x * f, 2), Color(1, 1, 1, 0.35))
+
+
+## Zehir birikimi: a = 0..1 sayaç, poisoned = zehirli (can kaybı sürüyor).
+func set_poison(a: float, poisoned: bool) -> void:
+	_poison = a
+	_poisoned = poisoned
+	_poison_draw.visible = poisoned or a > 0.01
+	_poison_draw.queue_redraw()
+
+
+func _draw_poison() -> void:
+	var s := _poison_draw.size
+	var r := Rect2(Vector2.ZERO, s)
+	_poison_draw.draw_rect(r.grow(1.5), OrnateFrame.BRONZE_DARK)
+	_poison_draw.draw_rect(r, Color(0.06, 0.08, 0.04))
+	var f := 1.0 if _poisoned else clampf(_poison, 0.0, 1.0)
+	var c := Color(0.55, 1.0, 0.3) if _poisoned else Color(0.45, 0.75, 0.25)
+	_poison_draw.draw_rect(Rect2(0, 0, s.x * f, s.y), c)
 
 
 func show_level_up(lvl: int, unlocked: String) -> void:

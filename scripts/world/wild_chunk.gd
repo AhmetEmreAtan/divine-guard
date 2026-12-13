@@ -111,6 +111,13 @@ static func build_wild(coord: Vector2i, level: int) -> Node3D:
 		WF.spawn_rewards(root, coord, rewards, rng)
 		add_mist(root, rng, coord, level)
 		return root
+	if WM.biome_at(Vector2(center.x, center.z)) == "curuk_bataklik":
+		_swamp_fill(root, rng, center, half, occ)
+		MK.bake(root)
+		_water_surface(root, coord)
+		WF.spawn_rewards(root, coord, rewards, rng)
+		add_mist(root, rng, coord, level)
+		return root
 
 	# Tarlalar (yanmış buğday; Ocak'ın ışığı ulaşınca altın buğday)
 	var fields := rng.randi_range(1, 3)
@@ -193,7 +200,7 @@ static func add_mist(root: Node3D, rng: RandomNumberGenerator, coord: Vector2i, 
 	var alphas: Array[float] = []
 	var tries := 110 if edge else 75
 	# Fısıltılı Orman'da sis daha koyu: daha çok ve daha yoğun bulut
-	var forest := WM.biome_at(Vector2(center.x, center.z)) == "fisiltili_orman"
+	var forest := WM.biome_at(Vector2(center.x, center.z)) in ["fisiltili_orman", "curuk_bataklik"]
 	if forest:
 		tries = 140
 	for i in tries:
@@ -425,3 +432,170 @@ static func _cairn(root: Node3D, rng: RandomNumberGenerator, pos: Vector3) -> vo
 		MK.add(root, MK.sphere(r, 5), st, pos + Vector3(rng.randf_range(-0.05, 0.05), r * 0.7 + k * 0.32, 0), Vector3.ZERO, Vector3(1, 0.6, 1))
 	MK.add(root, MK.sphere(0.09, 5), MK.glow(Color(0.6, 0.95, 1.0), 1.4), pos + Vector3(0, 1.45, 0))
 	MK.solid_round(root, pos, 0.5, 1.5)
+
+
+
+# ---------------------------------------------------------------- Çürük Bataklık
+
+## Boğulmuşların bataklığı: sığ su birikintileri, eğri kökleri sudan çıkan ölü ağaçlar, sazlar,
+## nilüferler, çürük kütükler, yarı batık arabalar ve sisin içinde yanan bataklık fenerleri.
+static func _swamp_fill(root: Node3D, rng: RandomNumberGenerator, center: Vector3, half: float, occ: Array) -> void:
+	for i in rng.randi_range(12, 18):
+		var p := Vector2(center.x + rng.randf_range(-half, half), center.z + rng.randf_range(-half, half))
+		if not _free_spot(p, 2.5) or WM.swamp_weight(p) < 0.5 or not WF.is_free(p, 1.2, occ):
+			continue
+		_mangrove(root, rng, Vector3(p.x, 0, p.y))
+	# Sazlar: su kenarında sık tutamlar (tek MultiMesh)
+	var reeds: Array[Transform3D] = []
+	var reed_cols: Array[Color] = []
+	for i in 260:
+		var p := Vector2(center.x + rng.randf_range(-half, half), center.z + rng.randf_range(-half, half))
+		if WM.swamp_weight(p) < 0.5 or WM.road_distance(p) < 2.0:
+			continue
+		var wet := WM.is_water(p)
+		var edge := wet != WM.is_water(p + Vector2(1.6, 0)) or wet != WM.is_water(p + Vector2(0, 1.6))
+		if not edge and rng.randf() > 0.15:
+			continue
+		for k in rng.randi_range(3, 6):
+			var o := p + Vector2(rng.randf_range(-0.4, 0.4), rng.randf_range(-0.4, 0.4))
+			var h := rng.randf_range(0.6, 1.3)
+			reeds.append(Transform3D(Basis.from_euler(Vector3(rng.randf_range(-0.2, 0.2), rng.randf() * TAU, rng.randf_range(-0.2, 0.2))).scaled(Vector3(1, h, 1)), Vector3(o.x, h * 0.5, o.y)))
+			reed_cols.append(Color(0.3, 0.34, 0.18).lerp(Color(0.45, 0.42, 0.24), rng.randf()))
+	if not reeds.is_empty():
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = MK.box(Vector3(0.04, 1.0, 0.04))
+		mm.instance_count = reeds.size()
+		for i in reeds.size():
+			mm.set_instance_transform(i, reeds[i])
+			mm.set_instance_color(i, reed_cols[i])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		var rm := MK.mat(Color.WHITE)
+		rm.vertex_color_use_as_albedo = true
+		mmi.material_override = rm
+		mmi.add_to_group("no_bake")
+		root.add_child(mmi)
+	# Nilüferler suyun üstünde
+	var lily := MK.mat(Color(0.22, 0.32, 0.16))
+	for i in 40:
+		var p := Vector2(center.x + rng.randf_range(-half, half), center.z + rng.randf_range(-half, half))
+		if WM.is_water(p):
+			MK.add(root, MK.cyl(0.3, 0.3, 0.02, 7), lily, Vector3(p.x, 0.05, p.y), Vector3(0, rng.randf() * 360.0, 0), Vector3.ONE * rng.randf_range(0.6, 1.3))
+			if rng.randf() < 0.2:
+				MK.add(root, MK.sphere(0.08, 5), MK.mat(Color(0.85, 0.8, 0.75)), Vector3(p.x, 0.1, p.y))
+	for i in rng.randi_range(2, 4):
+		var p := Vector2(center.x + rng.randf_range(-half, half), center.z + rng.randf_range(-half, half))
+		if _free_spot(p, 2.0) and WF.is_free(p, 1.4, occ):
+			_stump(root, rng, Vector3(p.x, 0, p.y))
+	if rng.randf() < 0.5:
+		var p := Vector2(center.x + rng.randf_range(-half + 6, half - 6), center.z + rng.randf_range(-half + 6, half - 6))
+		if _free_spot(p, 3.0) and WF.is_free(p, 2.5, occ):
+			_sunken_cart(root, rng, Vector3(p.x, 0, p.y))
+	for i in rng.randi_range(1, 3):
+		var p := Vector2(center.x + rng.randf_range(-half, half), center.z + rng.randf_range(-half, half))
+		if _free_spot(p, 1.5) and not WM.is_water(p) and WF.is_free(p, 0.8, occ):
+			_swamp_lantern(root, Vector3(p.x, 0, p.y))
+
+
+## Ölü bataklık ağacı: eğri gövde, sudan kavis yapan kökler, sarkan bataklık yosunu.
+static func _mangrove(root: Node3D, rng: RandomNumberGenerator, pos: Vector3) -> void:
+	var t := Node3D.new()
+	t.position = pos
+	t.rotation.y = rng.randf() * TAU
+	root.add_child(t)
+	var bark := MK.mat(Color(0.2, 0.18, 0.13).lerp(Color(0.26, 0.22, 0.15), rng.randf()))
+	var moss := MK.mat(Color(0.36, 0.4, 0.26))
+	var h := rng.randf_range(2.4, 3.4)
+	var lean := rng.randf_range(-12, 12)
+	MK.add(t, MK.cyl(0.14, 0.26, h, 6), bark, Vector3(0, h / 2 + 0.5, 0), Vector3(lean, 0, rng.randf_range(-8, 8)))
+	for k in 5:
+		var a := TAU * k / 5.0 + rng.randf() * 0.5
+		MK.add(t, MK.cyl(0.06, 0.1, 1.2, 5), bark, Vector3(cos(a) * 0.45, 0.4, sin(a) * 0.45), Vector3(0, -rad_to_deg(a), 0).rotated(Vector3.UP, 0) + Vector3(cos(a) * 35, 0, -sin(a) * 35))
+	for k in rng.randi_range(2, 4):
+		var br := Node3D.new()
+		br.position = Vector3(0, h * rng.randf_range(0.6, 1.0) + 0.5, 0)
+		br.rotation_degrees = Vector3(0, rng.randf() * 360.0, rng.randf_range(40, 75))
+		t.add_child(br)
+		var bl := rng.randf_range(0.8, 1.4)
+		MK.add(br, MK.cyl(0.03, 0.07, bl, 5), bark, Vector3(0, bl / 2, 0))
+		MK.add(br, MK.box(Vector3(0.05, rng.randf_range(0.5, 1.0), 0.03)), moss, Vector3(0, bl * 0.8, 0.0), Vector3(0, 0, -rng.randf_range(40, 75)))
+	MK.add(t, MK.sphere(0.5, 5), moss, Vector3(0, h + 0.5, 0), Vector3.ZERO, Vector3(1.4, 0.45, 1.2))
+	MK.solid_round(root, pos, 0.35, 2.0)
+
+
+static func _stump(root: Node3D, rng: RandomNumberGenerator, pos: Vector3) -> void:
+	var bark := MK.mat(Color(0.24, 0.2, 0.14))
+	var h := rng.randf_range(0.5, 0.9)
+	MK.add(root, MK.cyl(0.4, 0.5, h, 7), bark, pos + Vector3(0, h / 2, 0))
+	MK.add(root, MK.cyl(0.36, 0.36, 0.03, 7), MK.mat(Color(0.42, 0.36, 0.22)), pos + Vector3(0, h + 0.01, 0))
+	for k in rng.randi_range(2, 4):
+		var o := Vector3(rng.randf_range(-0.25, 0.25), h + 0.05, rng.randf_range(-0.25, 0.25))
+		MK.add(root, MK.sphere(0.07, 5), MK.glow(Color(0.6, 1.0, 0.4), 0.6), pos + o, Vector3.ZERO, Vector3(1, 0.5, 1))
+	MK.solid_round(root, pos, 0.5, h)
+
+
+## Yarı batmış araba: eğik kasa, tek tekerlek, sudan çıkan kemikler.
+static func _sunken_cart(root: Node3D, rng: RandomNumberGenerator, pos: Vector3) -> void:
+	var wood := MK.mat(Color(0.3, 0.24, 0.16))
+	var yaw := rng.randf() * 360.0
+	var c := Node3D.new()
+	c.position = pos
+	c.rotation_degrees = Vector3(0, yaw, 14)
+	root.add_child(c)
+	MK.add(c, MK.box(Vector3(2.4, 0.5, 1.4)), wood, Vector3(0, 0.15, 0))
+	for z in [-0.7, 0.7]:
+		MK.add(c, MK.box(Vector3(2.4, 0.4, 0.08)), wood, Vector3(0, 0.55, z))
+	MK.add(c, MK.cyl(0.5, 0.5, 0.1, 10), wood, Vector3(0.8, 0.3, 0.78), Vector3(90, 0, 0))
+	var bone := MK.mat(Color(0.8, 0.77, 0.68))
+	MK.add(root, MK.sphere(0.15, 6), bone, pos + Vector3(1.4, 0.12, 0.5))
+	MK.add(root, MK.box(Vector3(0.05, 0.5, 0.05)), bone, pos + Vector3(1.6, 0.2, 0.2), Vector3(30, 0, 20))
+	MK.solid(root, pos + Vector3(0, 0.5, 0), Vector3(2.4, 1.0, 1.5), yaw)
+
+
+## Bataklık feneri: eğri sırık, ucunda yeşil yanan fener (yolunu kaybedenler için).
+static func _swamp_lantern(root: Node3D, pos: Vector3) -> void:
+	var wood := MK.mat(Color(0.25, 0.2, 0.14))
+	MK.add(root, MK.box(Vector3(0.1, 2.2, 0.1)), wood, pos + Vector3(0, 1.1, 0), Vector3(0, 0, 6))
+	MK.add(root, MK.box(Vector3(0.6, 0.06, 0.06)), wood, pos + Vector3(0.3, 2.15, 0))
+	MK.add(root, MK.box(Vector3(0.2, 0.26, 0.2)), MK.mat(Color(0.15, 0.14, 0.12)), pos + Vector3(0.55, 1.88, 0))
+	MK.add(root, MK.sphere(0.09, 5), MK.glow(Color(0.65, 1.0, 0.45), 2.0), pos + Vector3(0.55, 1.88, 0))
+	MK.solid_round(root, pos, 0.15, 2.0)
+
+
+static var _water_mat: StandardMaterial3D
+
+
+## Su birikintilerinin yüzeyi: zemin hücrelerinin üstünde ince, yarı saydam, parlak katman.
+static func _water_surface(root: Node3D, coord: Vector2i) -> void:
+	if _water_mat == null:
+		_water_mat = StandardMaterial3D.new()
+		_water_mat.albedo_color = Color(0.18, 0.27, 0.24, 0.55)
+		_water_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_water_mat.roughness = 0.12
+		_water_mat.metallic_specular = 0.9
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_normal(Vector3.UP)
+	var s := WM.CHUNK_SIZE
+	var cell := s / GRID
+	var origin := WM.chunk_center(coord) - Vector3(s / 2.0, 0, s / 2.0)
+	var any := false
+	for gz in GRID:
+		for gx in GRID:
+			var x0 := origin.x + gx * cell
+			var z0 := origin.z + gz * cell
+			if not WM.is_water(Vector2(x0 + cell * 0.5, z0 + cell * 0.5)):
+				continue
+			any = true
+			var y := 0.035
+			for v in [Vector3(x0, y, z0), Vector3(x0 + cell, y, z0), Vector3(x0 + cell, y, z0 + cell), Vector3(x0, y, z0), Vector3(x0 + cell, y, z0 + cell), Vector3(x0, y, z0 + cell)]:
+				st.add_vertex(v)
+	if not any:
+		return
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = _water_mat
+	mi.name = "Water"
+	root.add_child(mi)

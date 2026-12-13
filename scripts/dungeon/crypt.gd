@@ -12,6 +12,7 @@ extends Node3D
 const MK := preload("res://scripts/world/mesh_kit.gd")
 const FX := preload("res://scripts/fx.gd")
 const EnemyScript := preload("res://scripts/enemy.gd")
+const SwampEnemy := preload("res://scripts/swamp_enemy.gd")
 
 ## Dünyanın uzağında kurulur ki köy/Ocak kontrolleri karışmasın.
 const ORIGIN := Vector3(1000, 0, 1000)
@@ -59,6 +60,25 @@ const DATA := {
 			{"name": "Bekçinin Yuvası", "c": Vector2(0, -110), "size": Vector2(24, 20), "boss": true},
 		],
 	},
+	"batik_kule": {
+		"theme": "bell",
+		"reward": 80,
+		"flooded": true,
+		"boss": {"kind": "bell_warden", "name": "Çan Bekçisi", "title": "Batık Çan Kulesi'nin son zangocu",
+			"wake": "Çan senin için çalıyor", "summons": ["leech", "drowned"]},
+		"rooms": [
+			{"name": "Su Basmış Giriş", "c": Vector2(0, 0), "size": Vector2(10, 10), "waves": []},
+			{"name": "Boğulmuşlar Holü", "c": Vector2(0, -20), "size": Vector2(18, 14),
+				"waves": [{"drowned": 4, "bloater": 1}, {"drowned": 3, "leech": 4}]},
+			{"name": "Zincir Odası", "c": Vector2(0, -41), "size": Vector2(16, 14),
+				"waves": [{"harpooner": 2, "drowned": 2}, {"spitter": 2, "bloater": 2}]},
+			{"name": "Paslı Nöbet", "c": Vector2(0, -62), "size": Vector2(18, 14),
+				"waves": [{"rust_knight": 2, "leech": 5}, {"lantern": 1, "rust_knight": 1, "drowned": 3}]},
+			{"name": "Fener Mahzeni", "c": Vector2(0, -84), "size": Vector2(20, 16),
+				"waves": [{"lantern": 1, "spitter": 2, "drowned": 3}, {"rust_knight": 1, "harpooner": 2, "bloater": 2}]},
+			{"name": "Çan Odası", "c": Vector2(0, -110), "size": Vector2(24, 20), "boss": true},
+		],
+	},
 }
 
 ## Görünüm: mahzen (taş, yeşil meşale) ya da kovuk (kabuk duvarlar, ışıyan mantar).
@@ -69,7 +89,13 @@ const THEMES := {
 	"hollow": {"wall": Color("3e3027"), "cap": Color("4b5a3c"), "floor": Color("2a2620"), "slab": Color("33402c"),
 		"deco": Color("4a3a2c"), "dark": Color("1f1a16"), "flame": Color(0.55, 0.85, 1.0), "light": Color(0.55, 0.8, 1.0),
 		"ambient": Color(0.38, 0.45, 0.5)},
+	"bell": {"wall": Color("4a5049"), "cap": Color("3f4a2c"), "floor": Color("2e3430"), "slab": Color("3a4038"),
+		"deco": Color("565c52"), "dark": Color("232825"), "flame": Color(0.65, 1.0, 0.45), "light": Color(0.65, 1.0, 0.5),
+		"ambient": Color(0.4, 0.48, 0.45)},
 }
+## Su basmış zindanda oda suyunun yüksekliği (oda temizlenince çekilir) ve yavaşlatması.
+const FLOOD_Y := 0.4
+const FLOOD_SLOW := 0.8
 
 ## Hangi zindan kurulacak (dungeon_manager add_child'dan önce verir).
 var dungeon_id := "unutulmus_mahzen"
@@ -82,6 +108,7 @@ var _boss: CharacterBody3D
 var _chest: Node3D
 var _chest_open := false
 var _portal: Node3D
+var _water: Array = []  # oda başına su yüzeyi (yoksa null)
 
 
 func _ready() -> void:
@@ -123,6 +150,10 @@ func tick(main: Node) -> void:
 			main.dungeons.leave()
 		return
 
+	if cfg.get("flooded", false):
+		for i in ROOMS.size():
+			if _water[i] and _water[i].visible and _inside(flat, i, 0.0):
+				main.player.apply_slow(FLOOD_SLOW, 0.15)
 	for i in range(1, ROOMS.size()):
 		var r: Dictionary = _rooms[i]
 		match r["state"]:
@@ -154,6 +185,7 @@ func _start_room(main: Node, i: int) -> void:
 func _clear_room(main: Node, i: int) -> void:
 	var r: Dictionary = _rooms[i]
 	r["state"] = "done"
+	_drain(i)
 	_set_gate(r["south"], false)
 	if r["north"]:
 		_set_gate(r["north"], false)
@@ -176,8 +208,8 @@ func _spawn_wave(main: Node, i: int, wave: Dictionary) -> void:
 func _spawn_boss(main: Node, i: int) -> void:
 	var c: Vector2 = ROOMS[i]["c"]
 	var b := CharacterBody3D.new()
-	b.set_script(EnemyScript)
 	var bd: Dictionary = cfg["boss"]
+	b.set_script(SwampEnemy if bd["kind"] in SwampEnemy.KINDS else EnemyScript)
 	b.kind = bd["kind"]
 	b.is_boss = true
 	b.boss_name = bd["name"]
@@ -361,6 +393,7 @@ func _build_room(i: int) -> void:
 
 	_decorate(root, i, c, s, rng)
 	MK.bake(root)
+	_water.append(_make_water(c, s) if cfg.get("flooded", false) and i > 0 else null)
 
 	# Meşaleler: yüksek duvarlarda solgun yeşil alev + ışık
 	var torches := [Vector3(c.x - hx * 0.5, 2.2, c.y - hz + 0.15), Vector3(c.x + hx * 0.5, 2.2, c.y - hz + 0.15)]
@@ -438,6 +471,9 @@ func _torch(root: Node3D, p: Vector3) -> void:
 func _decorate(root: Node3D, i: int, c: Vector2, s: Vector2, rng: RandomNumberGenerator) -> void:
 	if cfg["theme"] == "hollow":
 		_decorate_hollow(root, i, c, s, rng)
+		return
+	if cfg["theme"] == "bell":
+		_decorate_bell(root, i, c, s, rng)
 		return
 	var stone := MK.mat(T["deco"])
 	var dark := MK.mat(T["dark"])
@@ -556,6 +592,94 @@ func _decorate_hollow(root: Node3D, i: int, c: Vector2, s: Vector2, rng: RandomN
 				MK.add(root, MK.cyl(0.5, 0.7, 1.6, 6), bark, p + Vector3(0, 0.8, 0))
 				MK.add(root, MK.sphere(0.25, 6), cap, p + Vector3(0, 1.85, 0))
 				MK.solid_round(self, p, 0.7, 2.0)
+
+
+## Batık Çan Kulesi: yosunlu taş, duvarlardan sızan su izleri, kırık çan parçaları, zincirler;
+## odaya göre devrik sütunlar, zincirli kuyu, fener nişleri; boss odasında dev çan iskelesi.
+func _decorate_bell(root: Node3D, i: int, c: Vector2, s: Vector2, rng: RandomNumberGenerator) -> void:
+	var stone := MK.mat(T["deco"])
+	var moss := MK.mat(T["cap"])
+	var dark := MK.mat(T["dark"])
+	var bronze := MK.mat(Color("6e5e34"), 0.5)
+	var iron := MK.mat(Color("2c2e2a"), 0.6)
+	var hx := s.x / 2.0
+	var hz := s.y / 2.0
+	# Kuzey duvarından sızan su izleri ve yosun
+	for k in int(s.x / 3.0):
+		var x := c.x - hx + 1.5 + k * 3.0 + rng.randf_range(-0.4, 0.4)
+		if absf(x) < DOOR_HALF + 0.6:
+			continue
+		MK.add(root, MK.box(Vector3(rng.randf_range(0.3, 0.7), TALL * 0.8, 0.05)), moss, Vector3(x, TALL * 0.4, c.y - hz + 0.03))
+	# Kırık çan parçaları, kopmuş zincirler
+	for k in 3:
+		var p := Vector3(c.x + rng.randf_range(-hx + 1.5, hx - 1.5), 0, c.y + rng.randf_range(-hz + 1.5, hz - 1.5))
+		if absf(p.x) < DOOR_HALF + 0.5:
+			continue
+		MK.add(root, MK.cyl(0.25, 0.45, 0.4, 8), bronze, p + Vector3(0, 0.12, 0), Vector3(rng.randf_range(50, 80), rng.randf() * 360.0, 0))
+	for k in 4:
+		var p := Vector3(c.x + rng.randf_range(-hx + 1, hx - 1), 0.03, c.y + rng.randf_range(-hz + 1, hz - 1))
+		MK.add(root, MK.box(Vector3(0.08, 0.06, rng.randf_range(1.0, 2.2))), iron, p, Vector3(0, rng.randf() * 180.0, 0))
+	match i:
+		2, 4:
+			# Devrik ve kırık sütunlar (alçak, kamerayı kapatmasın)
+			for sx in [-1.0, 1.0]:
+				for sz in [-1.0, 1.0]:
+					var p := Vector3(c.x + sx * hx * 0.5, 0, c.y + sz * hz * 0.35)
+					var hh := rng.randf_range(1.0, 1.9)
+					MK.add(root, MK.cyl(0.42, 0.5, hh, 7), stone, p + Vector3(0, hh / 2.0, 0))
+					MK.add(root, MK.box(Vector3(1.1, 0.2, 1.1)), dark, p + Vector3(0, 0.1, 0))
+					MK.add(root, MK.box(Vector3(0.9, 0.08, 0.9)), moss, p + Vector3(0, hh + 0.02, 0))
+					MK.solid_round(self, p, 0.5, 2.0)
+			if i == 4:
+				# Fener nişleri: kuzey duvarında yeşil yanan bataklık fenerleri
+				for sx in [-1.0, 1.0]:
+					var p := Vector3(c.x + sx * 3.0, 0, c.y - hz + 0.6)
+					MK.add(root, MK.box(Vector3(1.0, 1.4, 0.6)), dark, p + Vector3(0, 0.7, 0))
+					MK.add(root, MK.sphere(0.18, 6), MK.glow(T["flame"], 1.6), p + Vector3(0, 1.0, 0.1))
+		3:
+			# Zincir kuyusu: ortada yuvarlak taş kuyu, tavana uzanan zincirler
+			MK.add(root, MK.cyl(1.4, 1.5, 0.7, 10), stone, Vector3(c.x, 0.35, c.y))
+			MK.add(root, MK.cyl(1.1, 1.1, 0.02, 10), MK.mat(Color("101814")), Vector3(c.x, 0.71, c.y))
+			for k in 3:
+				var a := TAU * k / 3.0
+				MK.add(root, MK.box(Vector3(0.06, 2.8, 0.06)), iron, Vector3(c.x + cos(a) * 0.8, 2.1, c.y + sin(a) * 0.8))
+			MK.solid_round(self, Vector3(c.x, 0, c.y), 1.5, 1.0)
+		5:
+			# Çan Odası: kuzeyde dev çan iskelesi ve iki yanında kırık çanlar
+			for sx in [-1.0, 1.0]:
+				MK.add(root, MK.box(Vector3(0.5, 3.2, 0.5)), MK.mat(Color("3a2c20")), Vector3(c.x + sx * 2.4, 1.6, c.y - hz + 1.6))
+			MK.add(root, MK.box(Vector3(5.4, 0.4, 0.5)), MK.mat(Color("3a2c20")), Vector3(c.x, 3.2, c.y - hz + 1.6))
+			MK.add(root, MK.cyl(0.6, 1.3, 1.8, 12), bronze, Vector3(c.x, 2.0, c.y - hz + 1.6))
+			MK.solid(self, Vector3(c.x, 1.0, c.y - hz + 1.6), Vector3(5.4, 2.0, 1.0))
+			for sx in [-1.0, 1.0]:
+				var p := Vector3(c.x + sx * hx * 0.6, 0, c.y + hz * 0.25)
+				MK.add(root, MK.cyl(0.5, 0.9, 1.1, 10), bronze, p + Vector3(0, 0.4, 0), Vector3(0, 0, sx * 70))
+				MK.solid_round(self, p, 0.8, 1.2)
+
+
+## Su basmış oda: zeminin üstünde yarı saydam, parlak su katmanı.
+func _make_water(c: Vector2, s: Vector2) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = MK.box(Vector3(s.x, 0.02, s.y))
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.2, 0.32, 0.28, 0.55)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.roughness = 0.1
+	m.metallic_specular = 0.9
+	mi.material_override = m
+	mi.position = Vector3(c.x, FLOOD_Y, c.y)
+	add_child(mi)
+	return mi
+
+
+## Oda temizlendi: suyu çekilir (kapı da açılır).
+func _drain(i: int) -> void:
+	if i >= _water.size() or _water[i] == null:
+		return
+	var w: MeshInstance3D = _water[i]
+	var tw := create_tween()
+	tw.tween_property(w, "position:y", -0.05, 1.6).set_trans(Tween.TRANS_SINE)
+	tw.tween_callback(func(): w.visible = false)
 
 
 func _build_stairs() -> void:

@@ -17,6 +17,7 @@ const SaveGame := preload("res://scripts/save_game.gd")
 const MinimapScript := preload("res://scripts/ui/minimap.gd")
 const Villagers := preload("res://scripts/world/villagers.gd")
 const DungeonManager := preload("res://scripts/dungeon/dungeon_manager.gd")
+const SwampEnemy := preload("res://scripts/swamp_enemy.gd")
 const WMap := preload("res://scripts/world/world_map.gd")
 ## Mira'nın silah bileme bedelleri (Kül özü), seviye 1..5 (T)
 const WEAPON_COSTS := [20, 35, 50, 70, 90]
@@ -71,6 +72,7 @@ func _ready() -> void:
 	player.health_changed.connect(_on_player_health_changed)
 	player.died.connect(_on_player_died)
 	player.xp_changed.connect(func(x, n, l): hud.set_xp(x, n, l))
+	player.poison_changed.connect(func(a, on): hud.set_poison(a, on))
 	player.leveled_up.connect(func(l, unlocked): hud.show_level_up(l, unlocked))
 	player.inventory_changed.connect(func(): hud.set_inventory(player))
 
@@ -269,16 +271,21 @@ func _start_next_wave() -> void:
 	wave += 1
 	_next_wave_timer = 2.0
 	var pp := player.global_position
-	var forest := WMap.biome_at(Vector2(pp.x, pp.z)) == "fisiltili_orman"
+	var biome := WMap.biome_at(Vector2(pp.x, pp.z))
+	var forest := biome == "fisiltili_orman"
+	var swamp := biome == "curuk_bataklik"
 	if wave % BOSS_EVERY == 0:
 		hud.set_wave(wave, true)
-		_spawn_boss("weeping_mother" if forest else "boss")
+		_spawn_boss("weeping_mother" if forest else ("sunken_king" if swamp else "boss"))
 		for i in 2:
-			_spawn_enemy("whisper" if forest else "skeleton")
+			_spawn_enemy("whisper" if forest else ("drowned" if swamp else "skeleton"))
 		return
 	hud.set_wave(wave)
 	if forest:
 		_forest_wave()
+		return
+	if swamp:
+		_swamp_wave()
 		return
 	# Dalga bileşimi (T): iskeletler; 2. dalgadan okçu ve tazı sürüsü; 3. dalgadan leş faresi
 	# sürüsü ve Solgun Rahip; 4. dalgadan kül devi
@@ -324,6 +331,40 @@ func _forest_wave() -> void:
 			_spawn_enemy("raven")
 
 
+## Çürük Bataklık dalgası (T): Boğulmuşlar ve Şişkin her dalgada; 2. dalgadan Zıpkıncı ve sülük
+## sürüsü; 3. dalgadan Paslı Şövalye, Fenerci ve Balçık Kusan. Ormandan bir kademe zor.
+func _swamp_wave() -> void:
+	for i in 2 + wave / 2:
+		_spawn_enemy("drowned", _water_spot(SPAWN_MIN - 2.0, SPAWN_MAX))
+	for i in 1 + wave / 3:
+		_spawn_enemy("bloater")
+	if wave >= 2:
+		for i in 1 + wave / 4:
+			_spawn_enemy("harpooner", _spawn_pos(SPAWN_MAX, SPAWN_MAX + 3.0))
+		var lc := _spawn_pos(SPAWN_MIN, SPAWN_MAX)
+		for i in randi_range(4, 6):
+			_spawn_enemy("leech", lc + Vector3(randf_range(-1.5, 1.5), 0, randf_range(-1.5, 1.5)))
+	if wave >= 3:
+		for i in (1 if wave < 7 else 2):
+			_spawn_enemy("rust_knight")
+		var lantern := _spawn_enemy("lantern", _spawn_pos(SPAWN_MAX, SPAWN_MAX + 2.0))
+		for i in 1 + wave / 5:
+			_spawn_enemy("spitter", _spawn_pos(SPAWN_MAX, SPAWN_MAX + 3.0))
+		# Fenerci'nin yanında birkaç Boğulmuş: ışığında korunanlar
+		for i in 2:
+			_spawn_enemy("drowned", lantern.position + Vector3(randf_range(-2.5, 2.5), 0, randf_range(-2.5, 2.5)))
+
+
+## Oyuncunun çevresinde mümkünse su birikintisinde bir nokta (Boğulmuşlar sudan çıkar).
+func _water_spot(min_d: float, max_d: float) -> Vector3:
+	var p := _spawn_pos(min_d, max_d)
+	for attempt in 10:
+		if WMap.is_water(Vector2(p.x, p.z)):
+			return p
+		p = _spawn_pos(min_d, max_d)
+	return p
+
+
 func _spawn_pos(min_d: float, max_d: float) -> Vector3:
 	var pos := Vector3.ZERO
 	for attempt in 8:
@@ -354,7 +395,7 @@ func _spot_clear(pos: Vector3) -> bool:
 
 func _spawn_enemy(kind: String, at := Vector3.INF) -> CharacterBody3D:
 	var enemy := CharacterBody3D.new()
-	enemy.set_script(EnemyScript)
+	enemy.set_script(SwampEnemy if kind in SwampEnemy.KINDS else EnemyScript)
 	enemy.kind = kind
 	enemy.is_brute = kind == "brute"
 	enemy.target = player
@@ -376,7 +417,7 @@ func _on_priest_raise(pos: Vector3) -> void:
 
 func _spawn_boss(kind := "boss") -> void:
 	var b := CharacterBody3D.new()
-	b.set_script(EnemyScript)
+	b.set_script(SwampEnemy if kind in SwampEnemy.KINDS else EnemyScript)
 	b.is_boss = true
 	b.kind = kind
 	b.target = player
@@ -393,7 +434,8 @@ func _on_boss_summon(pos: Vector3, count: int) -> void:
 	var kind := "skeleton"
 	if is_instance_valid(boss):
 		kind = boss.summon_kind
-		hud.toast("%s %s" % [boss.boss_name, "ölüleri uyandırıyor!" if kind == "skeleton" else "Fısıltıları çağırıyor!"])
+		var calls := {"skeleton": "ölüleri uyandırıyor!", "whisper": "Fısıltıları çağırıyor!", "drowned": "boğulmuş muhafızlarını çağırıyor!", "leech": "sülükleri salıyor!"}
+		hud.toast("%s %s" % [boss.boss_name, calls.get(kind, "yardım çağırıyor!")])
 	for i in count:
 		var a := TAU * i / count
 		var p := pos + Vector3(cos(a), 0, sin(a)) * 3.0
