@@ -43,6 +43,9 @@ Solgunluk yalnızca ölüleri kaldırır. İskelet savaşçı, iskelet okçu (me
 
 **Uyarılar (Arkham tarzı):** her saldırıdan önce düşmanın başında şimşek çıkar. Beyaz = normal saldırı (vurarak bozabilir ya da atılabilirsin), kırmızı = bozulmaz saldırı (kül devi, boss, tazı sıçraması; atıl), sarı = menzilli (yerde gideceği çizgi de görünür). Düşmanları oyundaki açıyla görmek için `enemy_preview.tscn` sahnesini aç.
 
+## Zindanlar
+Köyün kuzeyindeki mezarlıkta, yolun batısında taş bir mahzen kapısı var: **[E] Unutulmuş Mahzen'e in**. İçeri girince açık dünya kaldırılıp ayrı bir harita yüklenir. Mahzende 6 oda kuzeye doğru sıralanır: odaya girince arkandaki kapı kapanır, düşmanlar iki dalga hâlinde gelir, oda temizlenince kapılar açılır. Son odada **Solgun Başrahip Morvan** (ışık küresi yelpazesi, yakına gelene kemik halkası, canı azaldıkça ölü çağırır) bekler; yenilince sandıktan 40 Kül özü çıkar ve yüzeye dönüş ışığı belirir. İlk odadaki merdivenden her an yüzeye çıkabilirsin. Zindanda ölürsen Ocak'ta uyanırsın. Kod: `scripts/dungeon/` (`dungeon_manager.gd` giriş ve geçiş, `crypt.gd` harita ve odalar); yeni zindan = `world_map.gd` içindeki `DUNGEONS` listesine giriş + yeni bir harita betiği.
+
 ## Dosyalar
 - `menu.tscn`, `scripts/menu.gd`: giriş ve sınıf seçme ekranı (açılış sahnesi)
 - `scripts/main.gd`: dalgalar, ganimet, Ocak etkileşimi, köylüler, ölüm/uyanma, kayıt

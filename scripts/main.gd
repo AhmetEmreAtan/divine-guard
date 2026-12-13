@@ -15,6 +15,7 @@ const LootScript := preload("res://scripts/loot.gd")
 const FX := preload("res://scripts/fx.gd")
 const SaveGame := preload("res://scripts/save_game.gd")
 const Villagers := preload("res://scripts/world/villagers.gd")
+const DungeonManager := preload("res://scripts/dungeon/dungeon_manager.gd")
 ## Mira'nın silah bileme bedelleri (Kül özü), seviye 1..5 (T)
 const WEAPON_COSTS := [20, 35, 50, 70, 90]
 const GameState := preload("res://scripts/game_state.gd")
@@ -40,6 +41,8 @@ var _respawning := false
 var _was_safe := true
 var _autosave_t := AUTOSAVE_EVERY
 var villagers: Node3D
+## Zindanlar (scripts/dungeon/): girişler, iniş/çıkış, içerideyken dalgalar durur.
+var dungeons: Node
 var _talk_id := ""
 
 
@@ -95,6 +98,11 @@ func _ready() -> void:
 			hud.toast("Kayıt yüklendi")
 	player.leveled_up.connect(func(_l, _u): save_now())
 
+	dungeons = Node.new()
+	dungeons.set_script(DungeonManager)
+	add_child(dungeons)
+	dungeons.setup(self)
+
 
 func _setup_input() -> void:
 	var actions := {
@@ -144,6 +152,8 @@ func _process(delta: float) -> void:
 	if _autosave_t <= 0.0:
 		save_now()
 	_update_hearth()
+	if dungeons.active:
+		return  # zindanda dalga yok; odaları crypt.gd yönetir
 	var safe: bool = world.is_safe(player.global_position)
 	if safe != _was_safe:
 		_was_safe = safe
@@ -386,6 +396,8 @@ func _on_player_died() -> void:
 	_respawning = true
 	hud.show_death()
 	await get_tree().create_timer(2.5).timeout
+	if dungeons.active:
+		await dungeons.force_exit()
 	for e in get_tree().get_nodes_in_group("enemies"):
 		e.queue_free()
 	boss = null

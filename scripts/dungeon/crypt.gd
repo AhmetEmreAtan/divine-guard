@@ -1,0 +1,489 @@
+extends Node3D
+## Unutulmuş Mahzen: Kül Ovası'nın ilk zindanı. Köyün kuzeyindeki eski mezarlığın altında.
+##
+## El yapımı 6 oda kuzeye doğru dizilir (Hades tarzı): odaya girince arkandaki kapı kapanır,
+## düşmanlar 1-2 dalga hâlinde gelir, oda temizlenince iki kapı da açılır. Son odada zindan
+## bossu Solgun Başrahip Morvan; yenilince sandık (Kül özü) ve yüzeye dönüş ışığı çıkar.
+##
+## Kamera güneydoğudan baktığı için kuzey ve batı duvarları yüksek, güney ve doğu duvarları alçak
+## çizilir (çarpışma hepsinde tam boy). Her oda ayrı birleşik model (WebGL ve ışık sınırı için).
+
+const MK := preload("res://scripts/world/mesh_kit.gd")
+const FX := preload("res://scripts/fx.gd")
+const EnemyScript := preload("res://scripts/enemy.gd")
+
+## Dünyanın uzağında kurulur ki köy/Ocak kontrolleri karışmasın.
+const ORIGIN := Vector3(1000, 0, 1000)
+const DOOR_HALF := 2.0
+const WALL_T := 0.6
+const TALL := 3.4
+const LOW := 0.55
+
+## c = oda merkezi (x, z), size = (genişlik, derinlik), waves = sırayla gelen düşman grupları. (T: denge)
+const ROOMS := [
+	{"name": "Merdiven Dibi", "c": Vector2(0, 0), "size": Vector2(10, 10), "waves": []},
+	{"name": "Kemik Salonu", "c": Vector2(0, -20), "size": Vector2(18, 14),
+		"waves": [{"skeleton": 4, "rat": 4}, {"skeleton": 3, "archer": 1}]},
+	{"name": "Okçu Galerisi", "c": Vector2(0, -41), "size": Vector2(16, 14),
+		"waves": [{"archer": 3, "skeleton": 2}, {"priest": 1, "skeleton": 3}]},
+	{"name": "Tazı Çukuru", "c": Vector2(0, -62), "size": Vector2(18, 14),
+		"waves": [{"hound": 3}, {"hound": 2, "skeleton": 3}]},
+	{"name": "Solgun Şapel", "c": Vector2(0, -84), "size": Vector2(20, 16),
+		"waves": [{"priest": 2, "skeleton": 4}, {"brute": 1, "skeleton": 2, "rat": 4}]},
+	{"name": "Başrahip'in Mezarı", "c": Vector2(0, -110), "size": Vector2(24, 20), "boss": true},
+]
+
+var _rooms: Array[Dictionary] = []  # çalışma durumu: state, wave, gates
+var _boss: CharacterBody3D
+var _chest: Node3D
+var _chest_open := false
+var _portal: Node3D
+
+
+func _ready() -> void:
+	position = ORIGIN
+	_build_lighting()
+	for i in ROOMS.size():
+		_build_room(i)
+		if i < ROOMS.size() - 1:
+			_build_corridor(i)
+	_build_stairs()
+
+
+func start_position() -> Vector3:
+	return ORIGIN + Vector3(0, 0, 2.5)
+
+
+# ---------------------------------------------------------------- Oyun akışı (her kare)
+
+func tick(main: Node) -> void:
+	var p: Vector3 = main.player.global_position - ORIGIN
+	var flat := Vector2(p.x, p.z)
+	# Merdiven: her an yüzeye çıkılabilir
+	if flat.distance_to(Vector2(0, 4.2)) < 1.8:
+		main.hud.set_prompt("[E] Yüzeye çık")
+		if Input.is_action_just_pressed("interact"):
+			main.dungeons.leave()
+		return
+	if _chest and not _chest_open and flat.distance_to(_v2(_chest.position)) < 2.4:
+		main.hud.set_prompt("[E] Sandığı aç")
+		if Input.is_action_just_pressed("interact"):
+			_open_chest(main)
+		return
+	if _portal and flat.distance_to(_v2(_portal.position)) < 2.0:
+		main.hud.set_prompt("[E] Işığa dokun: yüzeye dön")
+		if Input.is_action_just_pressed("interact"):
+			main.dungeons.leave()
+		return
+
+	for i in range(1, ROOMS.size()):
+		var r: Dictionary = _rooms[i]
+		match r["state"]:
+			"idle":
+				if _inside(flat, i, 1.6):
+					_start_room(main, i)
+			"fight":
+				if get_tree().get_nodes_in_group("enemies").is_empty():
+					var waves: Array = ROOMS[i].get("waves", [])
+					if r["wave"] < waves.size():
+						_spawn_wave(main, i, waves[r["wave"]])
+						r["wave"] += 1
+					elif not ROOMS[i].has("boss"):
+						_clear_room(main, i)
+
+
+func _start_room(main: Node, i: int) -> void:
+	var r: Dictionary = _rooms[i]
+	r["state"] = "fight"
+	_set_gate(r["south"], true)
+	main.hud.toast(ROOMS[i]["name"])
+	if ROOMS[i].has("boss"):
+		_spawn_boss(main, i)
+	else:
+		_spawn_wave(main, i, ROOMS[i]["waves"][0])
+		r["wave"] = 1
+
+
+func _clear_room(main: Node, i: int) -> void:
+	var r: Dictionary = _rooms[i]
+	r["state"] = "done"
+	_set_gate(r["south"], false)
+	if r["north"]:
+		_set_gate(r["north"], false)
+		main.hud.toast("Kapı açıldı")
+	main.save_now()
+
+
+func _spawn_wave(main: Node, i: int, wave: Dictionary) -> void:
+	var c: Vector2 = ROOMS[i]["c"]
+	var s: Vector2 = ROOMS[i]["size"]
+	for kind in wave:
+		for k in wave[kind]:
+			# Odanın kuzey yarısında, kenarlardan uzak, rastgele noktalar
+			var p := Vector3(c.x + randf_range(-s.x * 0.38, s.x * 0.38), 0, c.y - s.y * 0.1 - randf_range(0, s.y * 0.32))
+			var at := ORIGIN + p
+			FX.ring(main, at, Color(0.55, 1.0, 0.75, 0.7), 1.6, 0.45, true)
+			main._spawn_enemy(kind, at)
+
+
+func _spawn_boss(main: Node, i: int) -> void:
+	var c: Vector2 = ROOMS[i]["c"]
+	var b := CharacterBody3D.new()
+	b.set_script(EnemyScript)
+	b.kind = "archpriest"
+	b.is_boss = true
+	b.boss_name = "Solgun Başrahip Morvan"
+	b.boss_title = "Unutulmuş Mahzen'in efendisi"
+	b.target = main.player
+	b.position = ORIGIN + Vector3(c.x, 0, c.y - 4.0)
+	main.add_child(b)
+	b.died.connect(func(pts, pos, _br): _on_boss_died(main, i, pts, pos))
+	b.summon.connect(func(pos, count): _on_boss_summon(main, i, pos, count))
+	_boss = b
+	main.hud.set_boss(b)
+	main.camera.shake(0.3)
+	main.hud.flash("Solgun Başrahip Morvan\nMahzenin efendisi uyandı", 2.5)
+
+
+func _on_boss_summon(main: Node, i: int, pos: Vector3, count: int) -> void:
+	main.hud.toast("Morvan ölüleri çağırıyor!")
+	var kind := "skeleton" if _rooms[i]["wave"] == 0 else "hound"
+	_rooms[i]["wave"] += 1
+	for k in count:
+		var a := TAU * k / count
+		var p := pos + Vector3(cos(a), 0, sin(a)) * 3.5
+		FX.ring(main, p, Color(0.55, 1.0, 0.75, 0.8), 1.6, 0.45, true)
+		main._spawn_enemy(kind, p)
+
+
+func _on_boss_died(main: Node, i: int, pts: int, pos: Vector3) -> void:
+	main._on_enemy_died(pts, pos, true)
+	main.hud.set_boss(null)
+	_boss = null
+	# Bossun çağırdıkları da toz olur
+	for e in get_tree().get_nodes_in_group("enemies"):
+		e.take_hit(9999.0, Vector3.FORWARD)
+	main.camera.shake(0.5)
+	main.hud.flash("Solgun Başrahip Morvan yenildi!\nSandığı aç.", 3.0)
+	_clear_room(main, i)
+	var c: Vector2 = ROOMS[i]["c"]
+	_chest = _build_chest()
+	_chest.position = Vector3(c.x, 0, c.y - 5.0)
+	add_child(_chest)
+	FX.ring(main, ORIGIN + _chest.position, Color(1.0, 0.85, 0.4, 0.8), 3.0, 0.7, true)
+
+
+func _open_chest(main: Node) -> void:
+	_chest_open = true
+	var lid: Node3D = _chest.get_node("Lid")
+	var tw := create_tween()
+	tw.tween_property(lid, "rotation_degrees:x", -110.0, 0.4).set_trans(Tween.TRANS_BACK)
+	var at := ORIGIN + _chest.position
+	FX.ring(main, at, Color(1.0, 0.85, 0.4, 0.9), 3.0, 0.6, true)
+	for k in 8:
+		var a := TAU * k / 8.0
+		main._drop("ash", 5, at + Vector3(cos(a), 0, sin(a)) * 1.6)  # 40 Kül özü (T)
+	main.hud.toast("Sandıktan 40 Kül özü çıktı")
+	# Yüzeye dönüş ışığı
+	_portal = Node3D.new()
+	_portal.position = _chest.position + Vector3(0, 0, 4.5)
+	add_child(_portal)
+	var beam := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.9
+	cm.bottom_radius = 0.9
+	cm.height = 6.0
+	cm.radial_segments = 12
+	beam.mesh = cm
+	beam.material_override = FX.glow_material(Color(1.0, 0.9, 0.55, 0.35))
+	beam.position.y = 3.0
+	_portal.add_child(beam)
+	var l := OmniLight3D.new()
+	l.light_color = Color(1.0, 0.85, 0.5)
+	l.light_energy = 2.0
+	l.omni_range = 8.0
+	l.position.y = 1.5
+	_portal.add_child(l)
+
+
+func _inside(p: Vector2, i: int, margin: float) -> bool:
+	var c: Vector2 = ROOMS[i]["c"]
+	var s: Vector2 = ROOMS[i]["size"] * 0.5 - Vector2(margin, margin)
+	return absf(p.x - c.x) < s.x and absf(p.y - c.y) < s.y
+
+
+static func _v2(v: Vector3) -> Vector2:
+	return Vector2(v.x, v.z)
+
+
+# ---------------------------------------------------------------- Kapılar
+
+## Demir parmaklıklı kapı. closed = true iken yolu kapatır.
+func _make_gate(z: float, closed: bool) -> Dictionary:
+	var root := Node3D.new()
+	root.position = Vector3(0, 0, z)
+	add_child(root)
+	var bars := Node3D.new()
+	root.add_child(bars)
+	var iron := MK.mat(Color("2c2a2a"), 0.5)
+	for k in 9:
+		MK.add(bars, MK.box(Vector3(0.1, 3.0, 0.1)), iron, Vector3(-DOOR_HALF + 0.25 + k * 0.44, 1.5, 0))
+	for y in [0.6, 2.4]:
+		MK.add(bars, MK.box(Vector3(DOOR_HALF * 2, 0.12, 0.14)), iron, Vector3(0, y, 0))
+	MK.bake(bars)
+	var g := {"root": root, "bars": bars, "body": null, "closed": not closed}
+	_set_gate(g, closed, true)
+	return g
+
+
+func _set_gate(g: Dictionary, closed: bool, instant := false) -> void:
+	if g.is_empty() or g["closed"] == closed:
+		return
+	g["closed"] = closed
+	var bars: Node3D = g["bars"]
+	if closed:
+		g["body"] = MK.solid(g["root"], Vector3(0, 1.5, 0), Vector3(DOOR_HALF * 2, 3.0, 0.5))
+	elif g["body"]:
+		g["body"].queue_free()
+		g["body"] = null
+	var y := 0.0 if closed else -3.1
+	if instant:
+		bars.position.y = y
+	else:
+		var tw := create_tween()
+		tw.tween_property(bars, "position:y", y, 0.35).set_trans(Tween.TRANS_QUAD)
+		FX.ring(self, global_position + g["root"].position, Color(0.8, 0.8, 0.75, 0.5), 2.5, 0.3)
+
+
+# ---------------------------------------------------------------- Harita
+
+func _build_lighting() -> void:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.02, 0.02, 0.03)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.42, 0.45, 0.55)
+	env.ambient_light_energy = 0.55
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+	var moon := DirectionalLight3D.new()
+	moon.rotation_degrees = Vector3(-60, -35, 0)
+	moon.light_color = Color(0.6, 0.68, 0.85)
+	moon.light_energy = 0.45
+	moon.shadow_enabled = true
+	moon.directional_shadow_max_distance = 40.0
+	add_child(moon)
+
+
+func _build_room(i: int) -> void:
+	var def: Dictionary = ROOMS[i]
+	var c: Vector2 = def["c"]
+	var s: Vector2 = def["size"]
+	var hx := s.x / 2.0
+	var hz := s.y / 2.0
+	var root := Node3D.new()
+	root.name = "Room%d" % i
+	add_child(root)
+	var stone := MK.mat(Color("57524d"))
+	var floor_m := MK.mat(Color("3d3935"))
+	var slab := MK.mat(Color("4a4540"))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 900 + i
+
+	# Zemin ve taş döşemeler
+	MK.add(root, MK.box(Vector3(s.x, 0.1, s.y)), floor_m, Vector3(c.x, -0.05, c.y))
+	for k in int(s.x * s.y / 9.0):
+		var p := Vector3(c.x + rng.randf_range(-hx + 1, hx - 1), 0.01, c.y + rng.randf_range(-hz + 1, hz - 1))
+		MK.add(root, MK.box(Vector3(rng.randf_range(0.8, 1.6), 0.02, rng.randf_range(0.8, 1.6))), slab, p, Vector3(0, rng.randf_range(-8, 8), 0))
+
+	var has_north := i < ROOMS.size() - 1
+	var has_south := i > 0
+	# Kuzey duvarı (yüksek), kapı aralığıyla
+	_wall_x(root, stone, c.y - hz - WALL_T / 2, c.x - hx - WALL_T, c.x + hx + WALL_T, TALL, has_north)
+	# Güney duvarı (alçak)
+	_wall_x(root, stone, c.y + hz + WALL_T / 2, c.x - hx - WALL_T, c.x + hx + WALL_T, LOW, has_south)
+	# Batı (yüksek) ve doğu (alçak)
+	_wall_z(root, stone, c.x - hx - WALL_T / 2, c.y - hz, c.y + hz, TALL)
+	_wall_z(root, stone, c.x + hx + WALL_T / 2, c.y - hz, c.y + hz, LOW)
+
+	_decorate(root, i, c, s, rng)
+	MK.bake(root)
+
+	# Meşaleler: yüksek duvarlarda solgun yeşil alev + ışık
+	var torches := [Vector3(c.x - hx * 0.5, 2.2, c.y - hz + 0.15), Vector3(c.x + hx * 0.5, 2.2, c.y - hz + 0.15)]
+	if s.y >= 14:
+		torches.append(Vector3(c.x - hx + 0.15, 2.2, c.y + hz * 0.3))
+	for t in torches:
+		_torch(root, t)
+
+	var state := {"state": "done" if i == 0 else "idle", "wave": 0, "south": {}, "north": {}}
+	if has_south:
+		state["south"] = _make_gate(c.y + hz + WALL_T / 2, false)
+	if has_north and i > 0:
+		state["north"] = _make_gate(c.y - hz - WALL_T / 2, true)
+	_rooms.append(state)
+
+
+func _build_corridor(i: int) -> void:
+	var a: Dictionary = ROOMS[i]
+	var b: Dictionary = ROOMS[i + 1]
+	var z0: float = a["c"].y - a["size"].y / 2.0 - WALL_T
+	var z1: float = b["c"].y + b["size"].y / 2.0 + WALL_T
+	var root := Node3D.new()
+	add_child(root)
+	var stone := MK.mat(Color("57524d"))
+	var len := z0 - z1
+	var mid := (z0 + z1) / 2.0
+	MK.add(root, MK.box(Vector3(DOOR_HALF * 2, 0.1, len + WALL_T * 2)), MK.mat(Color("3d3935")), Vector3(0, -0.05, mid))
+	_wall_z(root, stone, -DOOR_HALF - WALL_T / 2, z1, z0, TALL)
+	_wall_z(root, stone, DOOR_HALF + WALL_T / 2, z1, z0, LOW)
+	# Koridorda dağınık kemikler
+	var bone := MK.mat(Color("cfc8b4"))
+	for k in 3:
+		MK.add(root, MK.box(Vector3(0.5, 0.06, 0.08)), bone, Vector3(randf_range(-1.4, 1.4), 0.03, mid + randf_range(-len * 0.4, len * 0.4)), Vector3(0, randf() * 180, 0))
+	MK.bake(root)
+
+
+func _wall_x(root: Node3D, m: Material, z: float, x0: float, x1: float, h: float, door: bool) -> void:
+	var spans := [[x0, -DOOR_HALF], [DOOR_HALF, x1]] if door else [[x0, x1]]
+	for sp in spans:
+		var w: float = sp[1] - sp[0]
+		var cx: float = (sp[0] + sp[1]) / 2.0
+		MK.add(root, MK.box(Vector3(w, h, WALL_T)), m, Vector3(cx, h / 2.0, z))
+		MK.solid(self, Vector3(cx, 1.5, z), Vector3(w, 3.0, WALL_T))
+		if h > 1.0:
+			# Duvar başlığı ve payandalar
+			MK.add(root, MK.box(Vector3(w, 0.25, WALL_T + 0.2)), MK.mat(Color("4a4642")), Vector3(cx, h, z))
+	if door and h > 1.0:
+		MK.add(root, MK.box(Vector3(DOOR_HALF * 2 + 1.2, 0.6, WALL_T + 0.1)), m, Vector3(0, h - 0.3, z))
+		for sx in [-DOOR_HALF - 0.3, DOOR_HALF + 0.3]:
+			MK.add(root, MK.box(Vector3(0.6, h, WALL_T + 0.3)), MK.mat(Color("4a4642")), Vector3(sx, h / 2.0, z))
+
+
+func _wall_z(root: Node3D, m: Material, x: float, z0: float, z1: float, h: float) -> void:
+	var d := z1 - z0
+	var cz := (z0 + z1) / 2.0
+	MK.add(root, MK.box(Vector3(WALL_T, h, d)), m, Vector3(x, h / 2.0, cz))
+	MK.solid(self, Vector3(x, 1.5, cz), Vector3(WALL_T, 3.0, d))
+
+
+func _torch(root: Node3D, p: Vector3) -> void:
+	var t := Node3D.new()
+	t.add_to_group("no_bake")
+	root.add_child(t)
+	MK.add(t, MK.box(Vector3(0.12, 0.5, 0.12)), MK.mat(Color("3a2c22")), p + Vector3(0, -0.3, 0))
+	MK.add(t, MK.sphere(0.17, 5), MK.glow(Color(0.5, 1.0, 0.72), 1.6), p + Vector3(0, 0.05, 0))
+	var l := OmniLight3D.new()
+	l.light_color = Color(0.55, 1.0, 0.78)
+	l.light_energy = 1.3
+	l.omni_range = 8.5
+	l.position = p + Vector3(0, 0, 0.6)
+	root.add_child(l)
+
+
+## Odanın karakteri: lahitler, sütunlar, kemik yığınları, şapelde sunak, boss odasında taht.
+func _decorate(root: Node3D, i: int, c: Vector2, s: Vector2, rng: RandomNumberGenerator) -> void:
+	var stone := MK.mat(Color("605a54"))
+	var dark := MK.mat(Color("2e2a28"))
+	var bone := MK.mat(Color("cfc8b4"))
+	var hx := s.x / 2.0
+	var hz := s.y / 2.0
+	# Kuzey duvarı boyunca lahitler (çarpışmalı)
+	if i > 0:
+		for sx in [-1.0, 1.0]:
+			var p := Vector3(c.x + sx * (hx - 2.2), 0, c.y - hz + 1.3)
+			MK.add(root, MK.box(Vector3(2.2, 0.8, 1.0)), stone, p + Vector3(0, 0.4, 0))
+			MK.add(root, MK.box(Vector3(2.4, 0.15, 1.15)), dark, p + Vector3(0, 0.87, 0))
+			MK.solid(self, p + Vector3(0, 0.5, 0), Vector3(2.2, 1.0, 1.0))
+	# Batı duvarı boyunca kemik yığınları
+	for k in 3:
+		var p := Vector3(c.x - hx + 0.8, 0, c.y + rng.randf_range(-hz + 1.5, hz - 1.5))
+		for b in 4:
+			MK.add(root, MK.box(Vector3(0.5, 0.07, 0.09)), bone, p + Vector3(rng.randf_range(-0.4, 0.4), 0.04 + b * 0.05, rng.randf_range(-0.4, 0.4)), Vector3(0, rng.randf() * 180, 0))
+		MK.add(root, MK.sphere(0.12, 5), bone, p + Vector3(0.1, 0.25, 0))
+	match i:
+		0:
+			# Merdiven dibinde kırık heykel
+			MK.add(root, MK.box(Vector3(1.0, 0.5, 1.0)), stone, Vector3(c.x - 3, 0.25, c.y - 3))
+			MK.add(root, MK.cyl(0.25, 0.3, 1.4, 6), stone, Vector3(c.x - 3, 1.2, c.y - 3))
+			MK.solid(self, Vector3(c.x - 3, 0.8, c.y - 3), Vector3(1.0, 1.6, 1.0))
+		2, 4:
+			# Sütunlar (alçak kesik, kamerayı kapatmasın)
+			for sx in [-1.0, 1.0]:
+				for sz in [-1.0, 1.0]:
+					var p := Vector3(c.x + sx * hx * 0.5, 0, c.y + sz * hz * 0.35)
+					MK.add(root, MK.cyl(0.45, 0.55, 1.8, 7), stone, p + Vector3(0, 0.9, 0))
+					MK.add(root, MK.box(Vector3(1.2, 0.25, 1.2)), dark, p + Vector3(0, 0.12, 0))
+					MK.solid_round(self, p, 0.55, 2.0)
+			if i == 4:
+				# Şapel sunağı
+				MK.add(root, MK.box(Vector3(3.0, 1.0, 1.2)), dark, Vector3(c.x, 0.5, c.y - hz + 1.0))
+				MK.add(root, MK.box(Vector3(0.2, 1.4, 0.2)), bone, Vector3(c.x, 1.7, c.y - hz + 1.0))
+				MK.add(root, MK.box(Vector3(0.9, 0.18, 0.18)), bone, Vector3(c.x, 2.0, c.y - hz + 1.0))
+				MK.solid(self, Vector3(c.x, 0.5, c.y - hz + 1.0), Vector3(3.0, 1.0, 1.2))
+		3:
+			# Tazı çukuru: ortada yarık ve zincirler
+			MK.add(root, MK.box(Vector3(5.0, 0.03, 2.4)), MK.mat(Color("1a1716")), Vector3(c.x, 0.02, c.y))
+			for sx in [-1.0, 1.0]:
+				MK.add(root, MK.box(Vector3(0.08, 0.08, 2.0)), MK.mat(Color("2c2a2a")), Vector3(c.x + sx * 1.8, 0.05, c.y + 1.6), Vector3(0, 20 * sx, 0))
+		5:
+			# Boss odası: kuzeyde basamaklı taht, iki yanında büyük lahit
+			for k in 3:
+				MK.add(root, MK.box(Vector3(7.0 - k * 1.6, 0.25, 1.4 - k * 0.3)), stone, Vector3(c.x, 0.12 + k * 0.25, c.y - hz + 0.7))
+			MK.add(root, MK.box(Vector3(1.6, 2.4, 0.5)), dark, Vector3(c.x, 1.2, c.y - hz + 0.3))
+			for sx in [-1.0, 1.0]:
+				MK.add(root, MK.cone(0.35, 1.0, 4), bone, Vector3(c.x + sx * 0.6, 2.8, c.y - hz + 0.3))
+			for sx in [-1.0, 1.0]:
+				var p := Vector3(c.x + sx * hx * 0.55, 0, c.y + hz * 0.2)
+				MK.add(root, MK.cyl(0.6, 0.7, 2.0, 8), stone, p + Vector3(0, 1.0, 0))
+				MK.solid_round(self, p, 0.7, 2.0)
+
+
+func _build_stairs() -> void:
+	# Merdiven dibinde, güney duvarından yukarı çıkan basamaklar (çıkış)
+	var root := Node3D.new()
+	add_child(root)
+	var stone := MK.mat(Color("6a645c"))
+	for k in 5:
+		var h := 0.15 * (k + 1)
+		MK.add(root, MK.box(Vector3(3.0, h, 0.5)), stone, Vector3(0, h / 2.0, 2.75 + k * 0.5))
+	# Yukarıdan sızan gün ışığı
+	var shaft := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(2.6, 5.0, 1.6)
+	shaft.mesh = bm
+	shaft.material_override = FX.glow_material(Color(1.0, 0.92, 0.7, 0.12))
+	shaft.position = Vector3(0, 2.5, 4.2)
+	root.add_child(shaft)
+	var l := OmniLight3D.new()
+	l.light_color = Color(1.0, 0.9, 0.7)
+	l.light_energy = 1.2
+	l.omni_range = 6.0
+	l.position = Vector3(0, 2.5, 3.6)
+	root.add_child(l)
+
+
+## Hazine sandığı: kapak "Lid" düğümünde menteşeli.
+func _build_chest() -> Node3D:
+	var root := Node3D.new()
+	var wood := MK.mat(Color("6b4426"))
+	var gold := MK.mat(Color("c9a24a"), 0.4)
+	MK.add(root, MK.box(Vector3(1.4, 0.7, 0.9)), wood, Vector3(0, 0.35, 0))
+	for x in [-0.6, 0.6]:
+		MK.add(root, MK.box(Vector3(0.1, 0.72, 0.92)), gold, Vector3(x, 0.36, 0))
+	var lid := Node3D.new()
+	lid.name = "Lid"
+	lid.position = Vector3(0, 0.7, 0.45)
+	root.add_child(lid)
+	MK.add(lid, MK.box(Vector3(1.45, 0.25, 0.95)), wood, Vector3(0, 0.12, -0.45))
+	MK.add(lid, MK.box(Vector3(0.2, 0.2, 0.08)), gold, Vector3(0, 0.0, 0.03))
+	var l := OmniLight3D.new()
+	l.light_color = Color(1.0, 0.8, 0.4)
+	l.light_energy = 1.5
+	l.omni_range = 4.0
+	l.position.y = 1.2
+	root.add_child(l)
+	MK.solid(root, Vector3(0, 0.4, 0), Vector3(1.4, 0.8, 0.9))
+	return root
