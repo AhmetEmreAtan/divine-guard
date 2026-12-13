@@ -109,6 +109,11 @@ var skill_order: Array = []
 var skill_levels := {}
 var skill_cooldowns := {}
 var speed_timer := 0.0
+## Yavaşlatma (Yas Tutan'ın ağıt halkası): süre dolana kadar hız çarpanı.
+var slow_timer := 0.0
+var slow_mult := 1.0
+## Ruhlar (is_spirit) yeteneklerden gelen ışıktan bu kadar fazla hasar alır (Fısıltılı Orman).
+const SPIRIT_LIGHT_BONUS := 0.25
 var aura_timer := 0.0
 var shield_timer := 0.0
 var shield_hp := 0.0
@@ -240,6 +245,9 @@ func _physics_process(delta: float) -> void:
 	else:
 		var move_mul: float = _attack["move"] if not _attack.is_empty() else 1.0
 		var target_vel := move_dir * move_speed * move_mul * (1.0 + (_speed_bonus if speed_timer > 0.0 else 0.0) + (0.2 if _rush_timer > 0.0 else 0.0)) * (MOUNT_SPEED if mounted else 1.0)
+		if slow_timer > 0.0:
+			slow_timer -= delta
+			target_vel *= slow_mult
 		velocity.x = move_toward(velocity.x, target_vel.x, ACCEL * delta)
 		velocity.z = move_toward(velocity.z, target_vel.z, ACCEL * delta)
 	velocity.y = 0.0
@@ -529,10 +537,12 @@ func on_kill() -> void:
 
 
 ## Tüm oyuncu hasarı buradan geçer: seviye çarpanı, kritik vuruş ve hasar sayısı.
-func deal_damage(enemy: Node, amount: float, dir: Vector3, knock := 1.0, mult := 1.0) -> void:
+func deal_damage(enemy: Node, amount: float, dir: Vector3, knock := 1.0, mult := 1.0, from_skill := false) -> void:
 	if not is_instance_valid(enemy) or not enemy.is_in_group("enemies"):
 		return
 	var dmg := amount * damage_mult() * mult
+	if from_skill and enemy.get("is_spirit"):
+		dmg *= 1.0 + SPIRIT_LIGHT_BONUS
 	if has_virtue("adalet", 2) and enemy.has_method("hp_ratio") and enemy.hp_ratio() < 0.3:
 		dmg *= 1.2
 	var crit := randf() < crit_chance()
@@ -696,7 +706,8 @@ func _spawn_projectile(dir: Vector3, dmg: float, s: Dictionary, knock: float, co
 	p.shape = s.get("shape", "orb")
 	p.size = s.get("size", 0.22)
 	p.color = accent.lightened(0.35) if col.a == 0.0 else col
-	p.position = global_position + dir * 0.6 + Vector3(0, 1.0, 0)
+	p.from_skill = col.a != 0.0  # yetenek mermileri kendi rengini verir, temel saldırılar vermez
+	p.position = _shot_origin(dir)
 	get_parent().add_child(p)
 
 
@@ -780,15 +791,34 @@ func _anim_mage(tw: Tween, kind: String, step: int, w: float, act: float) -> voi
 
 
 func _anim_archer(tw: Tween, kind: String, w: float, act: float) -> void:
-	# Sol kol yayı öne uzatır, sağ kol kirişi geriye çeker ve bırakır
-	var pull := Vector3(95, -60, 0) if kind == "heavy" else Vector3(90, -40, 0)
-	tw.tween_property(_arm_l, "rotation_degrees", Vector3(90, 0, 0), w * 0.5).set_ease(Tween.EASE_OUT)
+	# Sol kol yayı öne kaldırır (yay dikleşir), sağ kol kirişi geriye çeker, ok yaydan çıkar
+	var bow: Node3D = _model.get_node_or_null("ArmL/Bow")
+	var pull := Vector3(92, -55, 0) if kind == "heavy" else Vector3(90, -45, 0)
+	tw.tween_property(_arm_l, "rotation_degrees", Vector3(88, -8, 0), w * 0.45).set_ease(Tween.EASE_OUT)
+	if bow:
+		tw.parallel().tween_property(bow, "rotation_degrees", Vector3(-90, 0, 0), w * 0.45).set_ease(Tween.EASE_OUT)
+		tw.parallel().tween_method(_set_bow_draw, 0.0, 1.0, w).set_ease(Tween.EASE_OUT)
 	tw.parallel().tween_property(_arm_r, "rotation_degrees", pull, w).set_ease(Tween.EASE_OUT)
 	tw.parallel().tween_property(_model, "rotation_degrees:y", 20.0, w)
 	if kind == "heavy":
 		tw.parallel().tween_callback(func(): _speed_light.visible = true)
-	tw.tween_property(_arm_r, "rotation_degrees", Vector3(70, 20, 0), act)
+	# Bırakış: kiriş ileri fırlar, sağ el geriye savrulur
+	tw.tween_callback(_set_bow_draw.bind(0.0))
+	tw.tween_property(_arm_r, "rotation_degrees", Vector3(80, -70, 0), act)
 	tw.tween_callback(func(): _speed_light.visible = speed_timer > 0.0)
+
+
+func _set_bow_draw(amount: float) -> void:
+	CharacterModel.set_bow_draw(_model, amount)
+
+
+## Okun çıkış noktası: okçuda yayın çentiği, diğerlerinde karakterin önü.
+func _shot_origin(dir: Vector3) -> Vector3:
+	var bow: Node3D = _model.get_node_or_null("ArmL/Bow") if _model else null
+	if bow and _arm_l.rotation_degrees.x > 45.0:
+		var p := bow.global_position + dir * 0.3
+		return Vector3(p.x, max(p.y, 0.6), p.z)
+	return global_position + dir * 0.6 + Vector3(0, 1.0, 0)
 
 
 func _anim_judge(tw: Tween, kind: String, step: int, w: float, act: float) -> void:
@@ -826,6 +856,10 @@ func _rest_pose() -> void:
 	_anim.tween_property(_arm_r, "rotation_degrees", Vector3.ZERO, 0.15)
 	_anim.tween_property(_arm_l, "rotation_degrees", Vector3.ZERO, 0.15)
 	_anim.tween_property(_model, "rotation_degrees", Vector3.ZERO, 0.15)
+	var bow: Node3D = _model.get_node_or_null("ArmL/Bow")
+	if bow:
+		_anim.tween_property(bow, "rotation_degrees", Vector3.ZERO, 0.15)
+		_set_bow_draw(0.0)
 
 
 ## Silahın arkasında bıraktığı yarım ay şeklinde ışık izi.
@@ -931,6 +965,12 @@ func use_potion() -> void:
 		_solace_timer = 4.0
 	FX.ring(get_parent(), global_position, Color(1.0, 0.35, 0.4, 0.7), 1.4, 0.5, true)
 	inventory_changed.emit()
+
+
+## Yavaşlatma uygula (en güçlüsü geçerli olur).
+func apply_slow(mult: float, time: float) -> void:
+	slow_mult = mult if slow_timer <= 0.0 else minf(slow_mult, mult)
+	slow_timer = maxf(slow_timer, time)
 
 
 func refill_potions() -> void:
@@ -1255,7 +1295,7 @@ func _cast(id: String) -> bool:
 				FX.float_text(root, e.global_position, "HÜKÜM", Color(0.9, 0.7, 1.0))
 				e.take_hit(e.hp + 1.0, dir.normalized() * 2.0, true)
 			else:
-				deal_damage(e, st["damage"], dir.normalized(), 1.5)
+				deal_damage(e, st["damage"], dir.normalized(), 1.5, 1.0, true)
 			if camera and camera.has_method("shake"):
 				camera.shake(0.35)
 	return true
@@ -1267,6 +1307,15 @@ func _cast_pose() -> void:
 	if _anim:
 		_anim.kill()
 	_anim = create_tween()
+	var bow: Node3D = _model.get_node_or_null("ArmL/Bow")
+	if bow:
+		# Okçu: yayı kaldırıp kirişi bırakma pozu
+		_anim.tween_property(_arm_l, "rotation_degrees", Vector3(88, -8, 0), 0.06)
+		_anim.parallel().tween_property(bow, "rotation_degrees", Vector3(-90, 0, 0), 0.06)
+		_anim.parallel().tween_property(_arm_r, "rotation_degrees", Vector3(80, -70, 0), 0.06)
+		_anim.tween_interval(0.2)
+		_anim.tween_callback(_rest_pose)
+		return
 	_anim.tween_property(_arm_r, "rotation_degrees", Vector3(100, 0, 0), 0.08)
 	_anim.tween_interval(0.15)
 	_anim.tween_callback(_rest_pose)
@@ -1304,7 +1353,7 @@ func _light_burst(damage: float, radius: float) -> void:
 		if to.length() > radius + enemy.radius:
 			continue
 		FX.bolt(get_parent(), enemy.global_position)
-		deal_damage(enemy, damage, to.normalized() if to.length() > 0.01 else facing)
+		deal_damage(enemy, damage, to.normalized() if to.length() > 0.01 else facing, 1.0, 1.0, true)
 		hit_any = true
 	if camera and camera.has_method("shake"):
 		camera.shake(0.35 if hit_any else 0.15)

@@ -18,6 +18,7 @@ const MinimapScript := preload("res://scripts/ui/minimap.gd")
 const Villagers := preload("res://scripts/world/villagers.gd")
 const DungeonManager := preload("res://scripts/dungeon/dungeon_manager.gd")
 const MusicDirector := preload("res://scripts/music_director.gd")
+const WMap := preload("res://scripts/world/world_map.gd")
 ## Mira'nın silah bileme bedelleri (Kül özü), seviye 1..5 (T)
 const WEAPON_COSTS := [20, 35, 50, 70, 90]
 const GameState := preload("res://scripts/game_state.gd")
@@ -274,13 +275,18 @@ func _update_villagers() -> void:
 func _start_next_wave() -> void:
 	wave += 1
 	_next_wave_timer = 2.0
+	var pp := player.global_position
+	var forest := WMap.biome_at(Vector2(pp.x, pp.z)) == "fisiltili_orman"
 	if wave % BOSS_EVERY == 0:
 		hud.set_wave(wave, true)
-		_spawn_boss()
+		_spawn_boss("weeping_mother" if forest else "boss")
 		for i in 2:
-			_spawn_enemy("skeleton")
+			_spawn_enemy("whisper" if forest else "skeleton")
 		return
 	hud.set_wave(wave)
+	if forest:
+		_forest_wave()
+		return
 	# Dalga bileşimi (T): iskeletler; 2. dalgadan okçu ve tazı sürüsü; 3. dalgadan leş faresi
 	# sürüsü ve Solgun Rahip; 4. dalgadan kül devi
 	var count := 2 + wave * 2
@@ -302,6 +308,27 @@ func _start_next_wave() -> void:
 	if wave >= 3:
 		for i in (1 if wave < 8 else 2):
 			_spawn_enemy("priest", _spawn_pos(SPAWN_MAX, SPAWN_MAX + 3.0))
+
+
+## Fısıltılı Orman dalgası (T): Fısıltılar her dalgada; 2. dalgadan Hayalet Avcı ve kuzgun sürüsü;
+## 3. dalgadan Kök Ölüsü ve Yas Tutan. Ova dalgalarından bir kademe zor.
+func _forest_wave() -> void:
+	for i in 1 + wave / 2:
+		_spawn_enemy("whisper")
+	if wave >= 2:
+		for i in 1 + wave / 4:
+			_spawn_enemy("ghost_hunter", _spawn_pos(SPAWN_MAX, SPAWN_MAX + 3.0))
+		var rc := _spawn_pos(SPAWN_MIN, SPAWN_MAX)
+		for i in randi_range(4, 6):
+			_spawn_enemy("raven", rc + Vector3(randf_range(-2.0, 2.0), 0, randf_range(-2.0, 2.0)))
+	if wave >= 3:
+		for i in (1 if wave < 7 else 2):
+			_spawn_enemy("rootdead")
+		for i in (1 if wave < 8 else 2):
+			_spawn_enemy("mourner", _spawn_pos(SPAWN_MAX, SPAWN_MAX + 3.0))
+	if wave == 1:
+		for i in 3:
+			_spawn_enemy("raven")
 
 
 func _spawn_pos(min_d: float, max_d: float) -> Vector3:
@@ -354,10 +381,11 @@ func _on_priest_raise(pos: Vector3) -> void:
 	e.points = 3
 
 
-func _spawn_boss() -> void:
+func _spawn_boss(kind := "boss") -> void:
 	var b := CharacterBody3D.new()
 	b.set_script(EnemyScript)
 	b.is_boss = true
+	b.kind = kind
 	b.target = player
 	b.position = _spawn_pos(13.0, 15.0)
 	add_child(b)
@@ -369,12 +397,15 @@ func _spawn_boss() -> void:
 
 
 func _on_boss_summon(pos: Vector3, count: int) -> void:
-	hud.toast("Mezar Bekçisi ölüleri uyandırıyor!")
+	var kind := "skeleton"
+	if is_instance_valid(boss):
+		kind = boss.summon_kind
+		hud.toast("%s %s" % [boss.boss_name, "ölüleri uyandırıyor!" if kind == "skeleton" else "Fısıltıları çağırıyor!"])
 	for i in count:
 		var a := TAU * i / count
 		var p := pos + Vector3(cos(a), 0, sin(a)) * 3.0
 		FX.ring(self, p, Color(0.6, 0.9, 0.6, 0.7), 1.5, 0.4)
-		_spawn_enemy("skeleton", p)
+		_spawn_enemy(kind, p)
 
 
 func _on_enemy_died(points: int, pos: Vector3, brute: bool) -> void:
@@ -392,15 +423,16 @@ func _on_boss_died(points: int, pos: Vector3, _brute: bool) -> void:
 	hud.set_score(score)
 	player.add_xp(points)
 	player.on_kill()
+	var bname: String = boss.boss_name if is_instance_valid(boss) else "Komutan"
 	boss = null
 	hud.set_boss(null)
 	for i in 4:
 		_drop("ash", 3, pos + Vector3(randf_range(-1.5, 1.5), 0, randf_range(-1.5, 1.5)))
 	if world.hearth_level + player.shards < 6:
 		_drop("shard", 1, pos)
-		hud.flash("Mezar Bekçisi yenildi!\nŞafak Kristali parçasını al ve Ocak'a götür.", 3.5)
+		hud.flash("%s yenildi!\nŞafak Kristali parçasını al ve Ocak'a götür." % bname, 3.5)
 	else:
-		hud.flash("Mezar Bekçisi yenildi!", 2.5)
+		hud.flash("%s yenildi!" % bname, 2.5)
 	camera.shake(0.5)
 	if not player.has_mount:
 		player.has_mount = true

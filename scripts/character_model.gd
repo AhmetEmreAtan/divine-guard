@@ -147,6 +147,26 @@ static func animate_walk(model: Node3D, phase: float, amount: float, swing_arms 
 		head.rotation.z = sin(phase * 0.5) * 0.03 * amount
 
 
+## Okçunun yay kirişini çeker: amount 0 (gevşek) .. 1 (tam gerili). Çentikteki ok yalnızca çekerken görünür.
+static func set_bow_draw(model: Node3D, amount: float) -> void:
+	var bow := model.get_node_or_null("ArmL/Bow") as Node3D
+	if bow == null:
+		return
+	var z := 0.38 * amount  # kiriş okçuya doğru (+Z) gelir
+	var top := bow.get_node("StrTop") as Node3D
+	var bot := bow.get_node("StrBot") as Node3D
+	var len := sqrt(0.69 * 0.69 + z * z)
+	top.position = Vector3(0, 0.345, z * 0.5)
+	top.rotation = Vector3(atan2(-z, 0.69), 0, 0)
+	bot.position = Vector3(0, -0.345, z * 0.5)
+	bot.rotation = Vector3(atan2(z, 0.69), 0, 0)
+	top.scale.y = len / 0.69
+	bot.scale.y = len / 0.69
+	var arrow := bow.get_node("Nocked") as Node3D
+	arrow.visible = amount > 0.05
+	arrow.position = Vector3(0, 0, z - 0.4)
+
+
 static func _add_head(root: Node3D, look: Dictionary) -> void:
 	var head := Node3D.new()
 	head.name = "Head"
@@ -241,9 +261,12 @@ static func _add_weapon(root: Node3D, look: Dictionary, class_id: String) -> voi
 			cage.ring_segments = 4
 			_add(root, cage, _mat(Color("c8d0dc")), Vector3(0.42, 1.98, -0.05), Vector3(90, 0, 0))
 		"bow":
+			# Yay sol elde: kol aşağıdayken yay kolun yanında dik durur; atışta kol öne kalkar,
+			# yay -90° döner ve dik olur. Kiriş iki parça + çentikteki ok (set_bow_draw ile çekilir).
 			var bow := Node3D.new()
-			bow.position = Vector3(-0.42, 0.8, -0.12)
-			root.add_child(bow)
+			bow.name = "Bow"
+			bow.position = hand + Vector3(-0.07, 0, 0)
+			arm_l.add_child(bow)
 			var n := 8
 			for i in n:
 				var t := (float(i) + 0.5) / n - 0.5
@@ -251,7 +274,20 @@ static func _add_weapon(root: Node3D, look: Dictionary, class_id: String) -> voi
 				var z := -0.25 * (1.0 - pow(t * 2.0, 2))
 				var seg := _add(bow, _box(0.05, 0.2, 0.05), _mat(Color("5a3b22")), Vector3(0, y, z))
 				seg.rotation_degrees.x = t * 2.0 * 35.0
-			_add(bow, _box(0.012, 1.38, 0.012), _glow(acc, 1.5), Vector3(0, 0, 0.0))
+			_add(bow, _box(0.06, 0.16, 0.07), _mat(Color("c9b08a")), Vector3(0, 0, -0.24))  # tutamak
+			var string_mat := _glow(acc, 1.5)
+			for nm in ["StrTop", "StrBot"]:
+				var sm := _add(bow, _box(0.012, 0.69, 0.012), string_mat, Vector3.ZERO)
+				sm.name = nm
+			var arrow := Node3D.new()
+			arrow.name = "Nocked"
+			arrow.visible = false
+			bow.add_child(arrow)
+			_add(arrow, _box(0.025, 0.025, 0.8), _mat(Color("8a6a3e")), Vector3.ZERO)
+			var head := PrismMesh.new()
+			head.size = Vector3(0.07, 0.12, 0.02)
+			_add(arrow, head, _glow(acc, 1.6), Vector3(0, 0, -0.44), Vector3(-90, 0, 0))
+			set_bow_draw(root, 0.0)
 			# Ok kılıfı
 			_add(root, _cyl(0.08, 0.5, 6), _mat(Color("7a5634")), Vector3(0.15, 0.95, 0.32), Vector3(-15, 0, -20))
 			for i in 3:
