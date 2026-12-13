@@ -59,7 +59,7 @@ func _build_lighting() -> void:
 	env.background_mode = Environment.BG_COLOR
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.glow_enabled = true
+	env.glow_enabled = false
 	env.glow_intensity = 0.6
 	env.glow_bloom = 0.05
 	var we := WorldEnvironment.new()

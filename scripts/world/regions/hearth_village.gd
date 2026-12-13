@@ -65,6 +65,7 @@ func build() -> void:
 	_build_lamps()
 	_build_nature()
 	_build_outskirts()
+	MK.bake(self)
 
 
 # ---------------------------------------------------------------- Ocak
@@ -100,6 +101,7 @@ func _build_hearth() -> void:
 
 	# Alev: üç katmanlı koni, seviye arttıkça büyür
 	_flame = Node3D.new()
+	_flame.add_to_group("no_bake")
 	_flame.position.y = flame_y
 	_flame.scale = Vector3.ONE * (0.55 + 0.17 * level)
 	h.add_child(_flame)
@@ -119,6 +121,7 @@ func _build_hearth() -> void:
 
 	# Ocak'a yerleştirilmiş kristal parçaları (seviye = parça sayısı + 1), alevin etrafında döner
 	_shards = Node3D.new()
+	_shards.add_to_group("no_bake")
 	_shards.position.y = flame_y + 1.1
 	h.add_child(_shards)
 	var shard_mat := MK.glow(Color(1.0, 0.86, 0.45), 2.5)
