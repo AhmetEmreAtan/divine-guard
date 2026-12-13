@@ -13,6 +13,9 @@ const WorldScript := preload("res://scripts/world/world.gd")
 const AttackData := preload("res://scripts/attack_data.gd")
 const LootScript := preload("res://scripts/loot.gd")
 const FX := preload("res://scripts/fx.gd")
+const SaveGame := preload("res://scripts/save_game.gd")
+const GameState := preload("res://scripts/game_state.gd")
+const AUTOSAVE_EVERY := 15.0
 
 ## Köyün içi güvenli; dalgalar oyuncu köyden çıkınca başlar ve oyuncunun çevresinde doğar.
 const SPAWN_MIN := 12.0
@@ -32,6 +35,7 @@ var boss: Node3D
 var _next_wave_timer := 0.0
 var _respawning := false
 var _was_safe := true
+var _autosave_t := AUTOSAVE_EVERY
 
 
 func _ready() -> void:
@@ -69,6 +73,17 @@ func _ready() -> void:
 	hud.set_xp(player.xp, AttackData.xp_needed(player.level), player.level)
 	hud.set_inventory(player)
 
+	if GameState.continue_save:
+		GameState.continue_save = false
+		var d: Dictionary = SaveGame.load_data()
+		if not d.is_empty() and d.get("class_id", "") == player.class_id:
+			player.load_state(d)
+			var hl := int(d.get("hearth_level", 1))
+			if hl != world.hearth_level:
+				world.set_hearth_level(hl)
+			hud.toast("Kayıt yüklendi")
+	player.leveled_up.connect(func(_l, _u): save_now())
+
 
 func _setup_input() -> void:
 	var actions := {
@@ -88,6 +103,7 @@ func _setup_input() -> void:
 		"potion_1": [KEY_1],
 		"interact": [KEY_E],
 		"upgrade": [KEY_G],
+		"mount": [KEY_V],
 		"menu": [KEY_ESCAPE],
 	}
 	for action in actions:
@@ -108,10 +124,14 @@ func _setup_input() -> void:
 
 func _process(delta: float) -> void:
 	if Input.is_action_just_pressed("menu"):
+		save_now()
 		get_tree().change_scene_to_file("res://menu.tscn")
 		return
 	if _respawning:
 		return
+	_autosave_t -= delta
+	if _autosave_t <= 0.0:
+		save_now()
 	_update_hearth()
 	var safe: bool = world.is_safe(player.global_position)
 	if safe != _was_safe:
@@ -157,6 +177,7 @@ func _update_hearth() -> void:
 			FX.ring(self, Vector3.ZERO, Color(1.0, 0.85, 0.4, 0.9), 10.0, 1.2, true)
 			camera.shake(0.3)
 			hud.flash("Ocak alevlendi! Ocak Sv %d\nSis geri çekiliyor, köy büyüyor." % world.hearth_level, 3.0)
+			save_now()
 		else:
 			player.refill_potions()
 			player.heal(player.max_health)
@@ -167,6 +188,7 @@ func _update_hearth() -> void:
 			player.potion_max += 1
 			player.refill_potions()
 			hud.toast("İksir kapasitesi %d" % player.potion_max)
+			save_now()
 		else:
 			hud.toast("Yeterli Kül özü yok")
 
@@ -255,6 +277,12 @@ func _on_boss_died(points: int, pos: Vector3, _brute: bool) -> void:
 	else:
 		hud.flash("Mezar Bekçisi yenildi!", 2.5)
 	camera.shake(0.5)
+	if not player.has_mount:
+		player.has_mount = true
+		hud.set_inventory(player)
+		await get_tree().create_timer(3.8).timeout
+		hud.flash("Kül Kısrak Solgunluk'tan kurtuldu!\n[V] bineğe bin / in (savaşta kullanılmaz)", 3.5)
+	save_now()
 
 
 func _drop(kind: String, amount: int, pos: Vector3) -> void:
@@ -288,4 +316,12 @@ func _on_player_died() -> void:
 	hud.hide_center()
 	hud.set_inventory(player)
 	hud.toast("Ocak'ta uyandın" + (" · %d Kül özü kayboldu" % lost if lost > 0 else ""))
+	save_now()
 	_respawning = false
+
+
+func save_now() -> void:
+	_autosave_t = AUTOSAVE_EVERY
+	var d: Dictionary = player.save_state()
+	d["hearth_level"] = world.hearth_level
+	SaveGame.save_data(d)

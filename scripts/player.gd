@@ -17,6 +17,9 @@ const ClassData := preload("res://scripts/class_data.gd")
 const FX := preload("res://scripts/fx.gd")
 const Projectile := preload("res://scripts/projectile.gd")
 const AreaEffect := preload("res://scripts/area_effect.gd")
+const MountModel := preload("res://scripts/mount_model.gd")
+const MOUNT_SPEED := 1.9  # binekteyken hız çarpanı (T)
+const MOUNT_SAFE_DIST := 8.0  # bu mesafede düşman varken bineğe binilmez (binekler savaşmaz)
 
 const ACCEL := 40.0
 const DASH_SPEED := 22.0
@@ -47,6 +50,12 @@ var potions := 3
 const POTION_HEAL := 0.4  # en fazla canın %40'ı (T)
 const POTION_CD := 1.0
 var _potion_cd := 0.0
+
+# Binek (Kül Kısrak): yalnızca keşif aracı, saldırınca veya hasar alınca iner
+var has_mount := false
+var mounted := false
+var _mount_node: Node3D
+var _mount_t := 0.0
 
 var _dash_timer := 0.0
 var _dash_cd := 0.0
@@ -165,6 +174,10 @@ func _physics_process(delta: float) -> void:
 	_update_skills(delta)
 	if Input.is_action_just_pressed("potion_1"):
 		use_potion()
+	if Input.is_action_just_pressed("mount"):
+		toggle_mount()
+	elif mounted and (Input.is_action_just_pressed("attack") or Input.is_action_just_pressed("heavy_attack")):
+		dismount()
 
 	var input := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	var move_dir := Vector3(input.x, 0, input.y)
@@ -175,6 +188,7 @@ func _physics_process(delta: float) -> void:
 	_update_facing(move_dir)
 
 	if Input.is_action_just_pressed("dash") and _dash_cd <= 0.0:
+		dismount()
 		_start_dash(move_dir.normalized() if move_dir.length() > 0.1 else facing, DASH_SPEED, DASH_TIME)
 		_dash_cd = DASH_COOLDOWN
 
@@ -183,12 +197,17 @@ func _physics_process(delta: float) -> void:
 		velocity = _dash_dir * _dash_speed
 	else:
 		var move_mul: float = _attack["move"] if not _attack.is_empty() else 1.0
-		var target_vel := move_dir * move_speed * move_mul * (1.0 + (_speed_bonus if speed_timer > 0.0 else 0.0))
+		var target_vel := move_dir * move_speed * move_mul * (1.0 + (_speed_bonus if speed_timer > 0.0 else 0.0)) * (MOUNT_SPEED if mounted else 1.0)
 		velocity.x = move_toward(velocity.x, target_vel.x, ACCEL * delta)
 		velocity.z = move_toward(velocity.z, target_vel.z, ACCEL * delta)
 	velocity.y = 0.0
 	move_and_slide()
 	global_position.y = 0.0
+	if mounted:
+		_mount_t += delta
+		var v := Vector2(velocity.x, velocity.z).length()
+		MountModel.animate(_mount_node, _mount_t, clampf(v / move_speed, 0.0, 1.0))
+		_model.position.y = 0.78 + abs(sin(_mount_t * 14.0)) * 0.05 * clampf(v / move_speed, 0.0, 1.0)
 
 	if Input.is_action_just_pressed("attack"):
 		_request_attack("light")
@@ -210,6 +229,12 @@ func _start_dash(dir: Vector3, spd: float, time: float) -> void:
 func _update_facing(move_dir: Vector3) -> void:
 	if not _attack.is_empty():
 		return  # vuruş sırasında yön kilitli
+	if mounted:
+		# Binekteyken gidilen yöne bakılır
+		if move_dir.length() > 0.1:
+			facing = move_dir.normalized()
+		_visual.rotation.y = lerp_angle(_visual.rotation.y, atan2(-facing.x, -facing.z), 0.25)
+		return
 	var aim: Variant = _mouse_ground_point()
 	if aim != null:
 		var to: Vector3 = aim - global_position
@@ -593,6 +618,8 @@ func _slash_arc(from_deg: float, to_deg: float, radius: float, tilt: float, time
 func take_damage(amount: float, from_dir: Vector3) -> void:
 	if _dead or _invuln > 0.0:
 		return
+	if mounted:
+		dismount()
 	if aura_timer > 0.0:
 		amount *= 1.0 - _aura_reduction
 	# Işık Kalkanı önce hasarı emer
@@ -656,6 +683,7 @@ func refill_potions() -> void:
 func revive(pos: Vector3) -> int:
 	var lost := ash / 2
 	ash -= lost
+	dismount()
 	_dead = false
 	health = max_health
 	_invuln = 1.5
@@ -668,6 +696,81 @@ func revive(pos: Vector3) -> int:
 	refill_potions()
 	health_changed.emit(health, max_health)
 	return lost
+
+
+# ---------------------------------------------------------------- Kayıt
+
+func save_state() -> Dictionary:
+	return {
+		"class_id": class_id, "level": level, "xp": xp, "skill_points": skill_points,
+		"skill_levels": skill_levels.duplicate(), "ash": ash, "shards": shards,
+		"potion_max": potion_max, "has_mount": has_mount,
+	}
+
+
+func load_state(d: Dictionary) -> void:
+	level = clampi(int(d.get("level", 1)), 1, AttackData.MAX_CHAR_LEVEL)
+	xp = int(d.get("xp", 0))
+	skill_points = int(d.get("skill_points", 0))
+	var sl: Dictionary = d.get("skill_levels", {})
+	for i in skill_order.size():
+		var id: String = skill_order[i]
+		var v := int(sl.get(id, 0))
+		if level >= SkillData.UNLOCK[i]:
+			v = max(v, 1)
+		skill_levels[id] = clampi(v, 0, SkillData.MAX_LEVEL)
+	ash = int(d.get("ash", 0))
+	shards = int(d.get("shards", 0))
+	potion_max = int(d.get("potion_max", 3))
+	potions = potion_max
+	has_mount = bool(d.get("has_mount", false))
+	max_health = AttackData.STATS[class_id]["hp"] + AttackData.HP_PER_LEVEL * (level - 1)
+	health = max_health
+	health_changed.emit(health, max_health)
+	inventory_changed.emit()
+	xp_changed.emit(xp, AttackData.xp_needed(level), level)
+
+
+# ---------------------------------------------------------------- Binek
+
+func toggle_mount() -> void:
+	if mounted:
+		dismount()
+		return
+	if _dead:
+		return
+	if not has_mount:
+		FX.float_text(get_parent(), global_position, "Henüz bineğin yok", Color(1, 1, 1, 0.85), 0.0016)
+		return
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e.global_position.distance_to(global_position) < MOUNT_SAFE_DIST:
+			FX.float_text(get_parent(), global_position, "Yakında düşman var", Color(1, 0.7, 0.6), 0.0016)
+			return
+	if _mount_node == null:
+		_mount_node = MountModel.build()
+		_mount_node.scale = Vector3.ONE * 1.2
+		_visual.add_child(_mount_node)
+	_mount_node.visible = true
+	mounted = true
+	_attack = {}
+	_rest_pose()
+	_model.position.y = 0.78
+	# Bacaklar eyere otursun
+	FX.ring(get_parent(), global_position, Color(1.0, 0.55, 0.25, 0.7), 2.2, 0.4)
+	if camera:
+		camera.create_tween().tween_property(camera, "size", camera.view_size * 1.25, 0.5)
+
+
+func dismount() -> void:
+	if not mounted:
+		return
+	mounted = false
+	if _mount_node:
+		_mount_node.visible = false
+	_model.position.y = 0.0
+	FX.ring(get_parent(), global_position, Color(1.0, 0.55, 0.25, 0.5), 1.6, 0.3)
+	if camera:
+		camera.create_tween().tween_property(camera, "size", camera.view_size, 0.4)
 
 
 # ---------------------------------------------------------------- Deneyim ve seviye
@@ -745,6 +848,7 @@ func _update_skills(delta: float) -> void:
 		var id: String = skill_order[i]
 		skill_cooldowns[id] = max(skill_cooldowns[id] - delta, 0.0)
 		if Input.is_action_just_pressed(SkillData.ACTIONS[i]) and skill_cooldowns[id] <= 0.0 and skill_levels[id] > 0:
+			dismount()
 			if _cast(id):
 				skill_cooldowns[id] = skill_stats(id)["cooldown"]
 	if Input.is_action_just_pressed("skill_level_up"):

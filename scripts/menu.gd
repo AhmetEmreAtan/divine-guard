@@ -2,6 +2,7 @@ extends Control
 ## Giriş ekranı ve sınıf (ilahi yol) seçme ekranı. Arayüz tamamen koddan kurulur.
 
 const ClassData := preload("res://scripts/class_data.gd")
+const SaveGame := preload("res://scripts/save_game.gd")
 const GameState := preload("res://scripts/game_state.gd")
 const ModelPreview := preload("res://scripts/ui/model_preview.gd")
 
@@ -11,6 +12,7 @@ var _title_screen: Control
 var _select_screen: Control
 var _cards := {}
 var _selected := ""
+var _has_save := false
 var _start_button: Button
 var _info_label: Label
 var _preview: SubViewportContainer
@@ -34,7 +36,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
 	if _title_screen.visible and event.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
-		_show_select()
+		if _has_save:
+			_continue_game()
+		else:
+			_show_select()
 	elif _select_screen.visible:
 		if event.keycode == KEY_ESCAPE:
 			_show_title()
@@ -74,13 +79,22 @@ func _build_title_screen() -> void:
 	buttons.add_theme_constant_override("separation", 12)
 	_title_screen.add_child(buttons)
 	var start := _button("Yeni Oyun", _show_select)
+	var save: Dictionary = SaveGame.load_data()
+	if not save.is_empty():
+		var cname: String = ClassData.CLASSES.get(save.get("class_id", ""), {}).get("name", "?")
+		var cont := _button("Devam et  ·  Sv %d %s, Ocak Sv %d" % [int(save.get("level", 1)), cname, int(save.get("hearth_level", 1))], _continue_game)
+		buttons.add_child(cont)
+		start.text = "Yeni Oyun (kayıt silinir)"
+		_has_save = true
+		cont.call_deferred("grab_focus")
 	buttons.add_child(start)
 	buttons.add_child(_button("Çıkış", func(): get_tree().quit()))
 	for b in buttons.get_children():
 		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	start.call_deferred("grab_focus")
+	if not _has_save:
+		start.call_deferred("grab_focus")
 
-	var ver := _label("Prototip v0.2", 14, Color(1, 1, 1, 0.4))
+	var ver := _label("Prototip v0.3", 14, Color(1, 1, 1, 0.4))
 	ver.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	ver.position = Vector2(-140, -34)
 	add_child(ver)
@@ -214,9 +228,20 @@ func _select(id: String) -> void:
 		_info_label.text = "%s henüz hazır değil. Şimdilik Kutsal Savaşçı oynanabilir." % data["name"]
 
 
+func _continue_game() -> void:
+	var save: Dictionary = SaveGame.load_data()
+	if save.is_empty():
+		return
+	GameState.selected_class = save.get("class_id", "kutsal_savasci")
+	GameState.continue_save = true
+	get_tree().change_scene_to_file("res://main.tscn")
+
+
 func _start_game() -> void:
 	if _selected == "" or not ClassData.CLASSES[_selected]["playable"]:
 		return
+	SaveGame.clear()
+	GameState.continue_save = false
 	GameState.selected_class = _selected
 	get_tree().change_scene_to_file("res://main.tscn")
 

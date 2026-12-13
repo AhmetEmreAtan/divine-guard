@@ -38,6 +38,7 @@ var _panel_rows := []
 var _panel_points: Label
 var _toast_tw: Tween
 var _potion_slot: Dictionary = {}
+var _mount_slot: Dictionary = {}
 var _res_label: Label
 var _prompt: Label
 var _toast_label: Label
@@ -64,7 +65,7 @@ func _ready() -> void:
 	_build_action_bar(root)
 	_build_item_bar(root)
 
-	_help = _label("WASD hareket · Fare nişan · Sol tık kombo · Sağ tık ağır saldırı · Boşluk atılma · Shift C X Z yetenekler · 1 iksir · E Ocak · T yetenek paneli · L +1 seviye (test) · Esc menü", 13, TEXT)
+	_help = _label("WASD hareket · Fare nişan · Sol tık kombo · Sağ tık ağır saldırı · Boşluk atılma · Shift C X Z yetenekler · 1 iksir · E Ocak · V binek · T yetenek paneli · L +1 seviye (test) · Esc menü", 13, TEXT)
 	_help.position = Vector2(16, 10)
 	_help.modulate.a = 0.8
 	root.add_child(_help)
@@ -338,13 +339,15 @@ func _build_item_bar(root: Control) -> void:
 	var items := [
 		[{"kind": "potion", "key": "1", "name": "Can iksiri"}, Color("d8343f")],
 		[{"kind": "potion", "key": "2", "name": "Işık iksiri"}, Color("e0a030")],
-		[{"kind": "mount", "key": "", "name": "Binek"}, Color("c9a27e")],
+		[{"kind": "mount", "key": "V", "name": "Kül Kısrak"}, Color("c9a27e")],
 	]
 	for i in items.size():
 		var s := _make_slot(frame, items[i][0], Vector2(20 + i * (SLOT + 14), 28), i != 0, items[i][1])
 		s["sub"].text = ""
 		if i == 0:
 			_potion_slot = s
+		elif i == 2:
+			_mount_slot = s
 	_res_label = _label("", 14, TEXT)
 	_res_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	_res_label.position = Vector2(-246, -156)
@@ -502,6 +505,9 @@ func set_inventory(p: Node) -> void:
 	if not _potion_slot.is_empty():
 		_potion_slot["sub"].text = "%d/%d" % [p.potions, p.potion_max]
 		_potion_slot["icon"].modulate.a = 1.0 if p.potions > 0 else 0.4
+	if not _mount_slot.is_empty() and _mount_slot["icon"].locked == p.has_mount:
+		_mount_slot["icon"].locked = not p.has_mount
+		_mount_slot["icon"].queue_redraw()
 
 
 func set_boss(b: Node) -> void:
