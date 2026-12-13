@@ -1,6 +1,6 @@
 # Divine Guard Prototipi (Godot 4)
 
-Küçük, oynanabilir bir prototip: hareket eden karakter, yukarıdan takip eden kamera, kılıç saldırısı, atılma ve dalga dalga gelen düşmanlar. Tüm görseller koddan üretilen basit şekillerdir (dış varlık yok).
+Oynanabilir prototip: dört ilahi yol, izometrik kamera, Hades tarzı dövüş, açık dünya ve büyüyen Ocak Köyü. Tüm görseller koddan üretilen basit şekillerdir (dış varlık yok).
 
 **Tarayıcıda oyna:** https://ahmetemreatan.github.io/divine-guard/
 
@@ -10,43 +10,45 @@ Küçük, oynanabilir bir prototip: hareket eden karakter, yukarıdan takip eden
 - **Kurulumsuz düzenleme:** https://editor.godotengine.org adresindeki Godot web editörüne bu reponun zip'ini (Code > Download ZIP) içe aktarabilirsin.
 
 ## Menüler
-Oyun bir giriş ekranıyla açılır (Yeni Oyun / Çıkış). Ardından sınıf seçme ekranı gelir: dört ilahi yol kart olarak görünür. Şimdilik yalnızca Kutsal Savaşçı oynanabilir, diğer üçü "Yakında" olarak işaretli. Bir karta tıkla ve Başla'ya bas; çift tıklamak da oyunu başlatır.
+Oyun bir giriş ekranıyla açılır. Kayıt varsa **Devam et** (Enter) en üstte durur; **Yeni Oyun** kaydı siler. Sınıf seçme ekranında dört ilahi yolun hepsi oynanabilir: karta tıkla ya da A/D veya 1-4 ile seç, Enter veya Başla ile başla.
 
 ## Kontroller
 | Tuş | İş |
 |---|---|
 | WASD / ok tuşları | Hareket |
 | Fare | Nişan (karakter imlece döner) |
-| Sol tık / J | Kılıç savurma (önde 120° yay, 10 hasar) |
-| Sağ tık / Boşluk / K | Atılma (kısa süre hasar almazsın) |
-| Shift | Divine Speed: süreli hareket hızı artışı |
-| C | Divine Heal: can yeniler |
-| X | Light Burst: çevredeki düşmanlara yıldırım |
-| Z | Guardian Aura: daha az hasar al, yakındaki düşmanları kendine çek |
-| L | Test: tüm yeteneklerin seviyesini 1 artır (5'ten sonra 1'e döner) |
-| O | Test: Ocak seviyesini değiştir (1-6), köy ve çevresi yeniden kurulur |
-| N | Test: zamanı 40 kat hızlandır / normale döndür |
-| B | Test: saati 6 saat ileri al |
-| R | Öldükten sonra yeniden başla |
-| Esc | Ana menüye dön |
+| Sol tık / J | 3'lü kombo (sınıfa göre kılıç, ışık kıvılcımı, ok, hançer) |
+| Sağ tık / U | Ağır saldırı (sert vuruş, yüklü küre, gerilmiş ok, saplama) |
+| Boşluk / K | Atılma (kısa süre hasar almazsın) |
+| Shift, C, X, Z | Sınıfın 4 yeteneği (karakter seviyesi 1, 3, 6, 10'da açılır) |
+| 1 | Can iksiri (Ocak'ta dolar) |
+| E | Ocak'ta: kristal parçasını sun / iksirleri doldur. Köylülerle konuş |
+| G | Ocak'ta: iksir kapasitesi +1. Mira'nın yanında: Şafak Dişi'ni bile |
+| V | Kül Kısrak'a bin / in (ilk Mezar Bekçisi'nden sonra) |
+| T | Yetenek paneli (yetenek puanı harca) |
+| L | Test: +1 karakter seviyesi |
+| O / N / B | Test: Ocak seviyesi, hızlı zaman, +6 saat |
+| Esc | Kaydedip ana menüye dön |
 
-## Kutsal Savaşçı yetenekleri
-Yeteneklerin seviye tabloları `scripts/skill_data.gd` dosyasında. Denge ayarı için sadece oradaki sayıları değiştirmek yeterli. Değerler tasarım belgesindeki taslak tablolardan geliyor. Oyuncunun canı 100, kılıç 10 hasar verir.
+## Oyun döngüsü
+Köyden çık, Kül Ovası'nda dalgalarla savaş. Düşmanlar deneyim ve **Kül özü** bırakır. Her 5. dalgada bölgenin komutanı **Mezar Bekçisi** gelir (kırmızı daireyle uyarıp yere vurur, iskelet çağırır) ve **Şafak Kristali parçası** düşürür. Parçayı Ocak'a sun: Ocak seviyesi artar, köy büyür, sis çekilir. Kül özüyle Mira'da silahını biler, Ocak'ta iksir kapasiteni artırırsın. Ölünce Ocak'ta uyanırsın; deneyim kalır, taşınan Kül özünün yarısı kaybolur. Oyun kendini otomatik kaydeder (web'de tarayıcıda kalır).
 
-## Düşmanlar
-- **Kırmızı:** hızlı, 30 can, 6 hasar. Saldırmadan önce turuncu parlar; vurursan saldırısı bozulur.
-- **Mor (2. dalgadan itibaren):** yavaş, 80 can, 12 hasar, vurulunca durmaz.
+## Sınıflar
+Saldırı ve nitelik sayıları `scripts/attack_data.gd`, yetenek seviye tabloları `scripts/skill_data.gd` dosyasında (tasarım belgesindeki taslak değerler). Denge için yalnızca oradaki sayıları değiştirmek yeterli.
+
+## Düşmanlar (Kül Ovası)
+İskelet savaşçı, iskelet okçu (mesafe korur, ok atar; 2. dalgadan), kül faresi sürüsü (3. dalgadan), kül devi (4. dalgadan), komutan Mezar Bekçisi (her 5. dalga). Saldırmadan önce turuncu parlarlar.
 
 ## Dosyalar
-- `menu.tscn`, `scripts/menu.gd` – giriş ve sınıf seçme ekranı (oyunun açılış sahnesi)
-- `scripts/class_data.gd` – dört sınıfın bilgileri (ad, rol, silah, yetenekler, oynanabilir mi)
-- `scripts/game_state.gd` – seçilen sınıfı sahneler arasında taşır
-- `scripts/main.gd` – arena, ışık, girdi haritası, dalga sistemi
-- `scripts/player.gd` – oyuncu hareketi, saldırı, atılma, can, yetenekler ve efektleri
-- `scripts/skill_data.gd` – yetenek seviye tabloları
-- `scripts/enemy.gd` – düşman yapay zekası (kovala → hazırlan → vur)
-- `scripts/top_down_camera.gd` – takip kamerası ve sarsıntı
-- `scripts/hud.gd` – arayüz
+- `menu.tscn`, `scripts/menu.gd`: giriş ve sınıf seçme ekranı (açılış sahnesi)
+- `scripts/main.gd`: dalgalar, ganimet, Ocak etkileşimi, köylüler, ölüm/uyanma, kayıt
+- `scripts/player.gd`: hareket, saldırılar, yetenekler, seviye, iksir, binek
+- `scripts/attack_data.gd`, `scripts/skill_data.gd`, `scripts/class_data.gd`: sınıf verileri
+- `scripts/enemy.gd`, `scripts/enemy_model.gd`, `scripts/enemy_arrow.gd`: düşmanlar
+- `scripts/projectile.gd`, `scripts/area_effect.gd`, `scripts/fx.gd`: mermiler, alan hasarı, efektler
+- `scripts/loot.gd`, `scripts/save_game.gd`, `scripts/mount_model.gd`: ganimet, kayıt, binek
+- `scripts/world/villagers.gd`: köy halkı ve repliklar
+- `scripts/hud.gd`, `scripts/ui/`: arayüz
 
 ## Açık dünya ve ilk köy (`scripts/world/`)
 Oyun artık arenada değil, açık dünyanın ortasındaki **Ocak Köyü**'nde başlar. Köyün içi güvenlidir; kapılardan Kül Ovası'na çıkınca Solgunluk yaratıkları dalga dalga gelir.
