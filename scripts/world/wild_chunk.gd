@@ -85,6 +85,9 @@ static func rng_for(coord: Vector2i) -> RandomNumberGenerator:
 static func _free_spot(p: Vector2, margin := 3.0) -> bool:
 	if p.distance_to(WM.HEARTH_POS) < WM.VILLAGE_RADIUS + 5.0:
 		return false
+	for d in WM.DUNGEONS:
+		if p.distance_to(d["pos"]) < 7.0 + margin:
+			return false
 	return WM.road_distance(p) > margin
 
 

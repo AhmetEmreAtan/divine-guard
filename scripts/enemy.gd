@@ -42,6 +42,7 @@ var is_boss := false
 var _shot_cd := 1.5
 var _strafe := 1.0
 var boss_name := "Mezar Bekçisi"
+var boss_title := "Kül Ovası'nın komutanı"
 var _slam_cd := 4.0
 var _slam_disc: MeshInstance3D
 var _slam_mat: StandardMaterial3D
@@ -93,7 +94,7 @@ func _ready() -> void:
 	collision_mask = 1 | 2 | 4
 	if is_brute:
 		kind = "brute"
-	if is_boss:
+	if is_boss and kind == "skeleton":
 		kind = "boss"
 	_base_color = Color(0.86, 0.83, 0.74)  # kemik
 	if kind == "archer":
@@ -131,6 +132,18 @@ func _ready() -> void:
 		windup_time = 0.8
 		points = 15
 		_shot_cd = 2.5
+	elif kind == "archpriest":
+		# Solgun Başrahip Morvan (Unutulmuş Mahzen bossu): ışık küresi yelpazesi (sarı),
+		# yakına gelene kemik halkası (kırmızı daire), canı 2/3 ve 1/3'te ölü çağırır.
+		radius = 1.0
+		speed = 2.3
+		max_hp = 520.0
+		damage = 9.0
+		attack_range = 14.0
+		windup_time = 0.9
+		points = 160
+		_shot_cd = 2.0
+		_summons_left = [0.66, 0.33]
 	elif is_brute:
 		radius = 0.85
 		speed = 2.4
@@ -169,7 +182,9 @@ func _ready() -> void:
 	var h_model := 1.6 * (radius / 0.5) if kind != "rat" else 0.9
 	if kind == "hound" or kind == "priest":
 		h_model = 1.6
-	if kind == "boss":
+	if kind == "archpriest":
+		h_model = 3.2
+	elif kind == "boss":
 		h_model = 3.4
 	elif kind == "brute":
 		h_model = 2.3
@@ -280,7 +295,7 @@ func _physics_process(delta: float) -> void:
 	match _state:
 		State.CHASE:
 			_visual.rotation.y = atan2(-dir.x, -dir.z)
-			if is_boss and _slam_cd <= 0.0 and dist < 7.0:
+			if is_boss and _slam_cd <= 0.0 and dist < (4.6 if kind == "archpriest" else 7.0):
 				_state = State.SLAM
 				_timer = SLAM_WINDUP
 				_slam_disc.visible = true
@@ -289,6 +304,16 @@ func _physics_process(delta: float) -> void:
 				move = _hound_chase(delta, dist, dir)
 			elif kind == "priest":
 				move = _priest_chase(delta, dist, dir)
+			elif kind == "archpriest":
+				_shot_cd -= delta
+				if _shot_cd <= 0.0:
+					_begin_windup(Warn.YELLOW)
+				elif dist > 9.0:
+					move = dir * speed
+				elif dist < 4.0:
+					move = -dir * speed * 0.7
+				else:
+					move = dir.cross(Vector3.UP) * _strafe * speed * 0.5
 			elif kind == "archer":
 				# Mesafeyi korur: çok yakınsa geri çekilir, uzaksa yaklaşır, arada yan yana kayıp ok atar
 				_shot_cd -= delta
@@ -368,6 +393,26 @@ func _strike(dist: float, dir: Vector3) -> void:
 		_leap_hit = false
 		_leap_cd = randf_range(2.0, 3.5)
 		_visual.rotation.x = deg_to_rad(-12)
+		return
+	if kind == "archpriest":
+		# 5'li solgun küre yelpazesi
+		for k in 5:
+			var d := dir.rotated(Vector3.UP, deg_to_rad(-36.0 + k * 18.0))
+			var o := Node3D.new()
+			o.set_script(EnemyArrow)
+			o.dir = d
+			o.damage = damage
+			o.target = target
+			o.speed = 9.5
+			o.max_range = 16.0
+			o.orb = true
+			o.color = Color(0.65, 1.0, 0.85, 0.95)
+			o.position = global_position + d * 1.2 + Vector3(0, 1.4, 0)
+			get_parent().add_child(o)
+		_shot_cd = randf_range(2.4, 3.4)
+		_strafe = -_strafe if randf() < 0.5 else _strafe
+		_state = State.RECOVER
+		_timer = 0.5
 		return
 	if kind == "archer" or kind == "priest":
 		var a := Node3D.new()

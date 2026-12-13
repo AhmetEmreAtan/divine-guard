@@ -25,6 +25,12 @@ const BIOMES := {
 	"antik_kalintilar": {"name": "Antik Kalıntılar", "built": false, "dir": Vector2(-1, -1)},
 }
 
+## Zindan girişleri: açık dünyada kapı, içeri girince ayrı harita yüklenir (scripts/dungeon/).
+## pos = kapının yeri, exit = yüzeye çıkınca durulan nokta. (T: ileride her biyomda 1-2 tane)
+const DUNGEONS := [
+	{"id": "unutulmus_mahzen", "name": "Unutulmuş Mahzen", "pos": Vector2(-11, -62), "exit": Vector2(-6.5, -62)},
+]
+
 ## Köy merkezi (Ocak) ve köy sınırı.
 const HEARTH_POS := Vector2(0, 0)
 const VILLAGE_RADIUS := 27.0

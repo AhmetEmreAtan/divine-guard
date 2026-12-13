@@ -56,6 +56,7 @@ var _toast_label: Label
 var _toast_t := 0.0
 var _boss: Node
 var _boss_box: Control
+var _boss_label: Label
 var _boss_draw: Control
 var _dialog: Control
 var _dialog_name: Label
@@ -147,6 +148,7 @@ func _ready() -> void:
 	root.add_child(_boss_box)
 	var bn := _label("Mezar Bekçisi · Kül Ovası'nın komutanı", 17, Color(1.0, 0.75, 0.6))
 	bn.size = Vector2(520, 22)
+	_boss_label = bn
 	_boss_box.add_child(bn)
 	_boss_draw = Control.new()
 	_boss_draw.position = Vector2(0, 26)
@@ -567,6 +569,8 @@ func set_inventory(p: Node) -> void:
 func set_boss(b: Node) -> void:
 	_boss = b
 	_boss_box.visible = b != null
+	if b != null:
+		_boss_label.text = "%s · %s" % [b.boss_name, b.boss_title]
 
 
 func _draw_boss() -> void:

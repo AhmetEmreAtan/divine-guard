@@ -24,6 +24,14 @@ static func build(kind: String, h: float, bone: StandardMaterial3D) -> Node3D:
 			_hound(body, bone)
 		"priest":
 			_priest(body, bone)
+		"archpriest":
+			_priest(body, bone)
+			# Başrahip: kemik taç ve omuzlarda kafatasları
+			for k in 6:
+				var a := TAU * k / 6.0
+				MK.add(body, MK.cone(0.035, 0.2, 4), bone, Vector3(cos(a) * 0.13, 1.92, 0.05 + sin(a) * 0.13))
+			for x in [-0.27, 0.27]:
+				MK.add(body, MK.sphere(0.09, 5), bone, Vector3(x, 1.3, 0))
 		_:
 			_skeleton(body, bone, kind)
 	MK.bake(body)
@@ -38,7 +46,7 @@ static func build(kind: String, h: float, bone: StandardMaterial3D) -> Node3D:
 	elif kind == "hound":
 		for x in [-0.07, 0.07]:
 			MK.add(eyes, MK.sphere(0.04, 4), em, Vector3(x, 0.88, -0.78))
-	elif kind == "priest":
+	elif kind == "priest" or kind == "archpriest":
 		var pale := MK.glow(Color(0.45, 0.95, 0.7), 1.2)
 		for x in [-0.06, 0.06]:
 			MK.add(eyes, MK.sphere(0.04, 4), pale, Vector3(x, 1.5, -0.15))
