@@ -32,6 +32,16 @@ static func build(kind: String, h: float, bone: StandardMaterial3D) -> Node3D:
 				MK.add(body, MK.cone(0.035, 0.2, 4), bone, Vector3(cos(a) * 0.13, 1.92, 0.05 + sin(a) * 0.13))
 			for x in [-0.27, 0.27]:
 				MK.add(body, MK.sphere(0.09, 5), bone, Vector3(x, 1.3, 0))
+		"whisper", "silent_warden":
+			_whisper(body, bone, kind == "silent_warden")
+		"rootdead":
+			_rootdead(body, bone)
+		"ghost_hunter":
+			_ghost_hunter(body, bone)
+		"mourner", "weeping_mother":
+			_mourner(body, bone, kind == "weeping_mother")
+		"raven":
+			_raven(body, bone)
 		_:
 			_skeleton(body, bone, kind)
 	MK.bake(body)
@@ -44,7 +54,8 @@ static func build(kind: String, h: float, bone: StandardMaterial3D) -> Node3D:
 	root.set_meta("legs", legs)
 	root.set_meta("body", body)
 	root.set_meta("base_y", body.position.y)
-	root.set_meta("gait", "glide" if kind in ["priest", "archpriest"] else ("scurry" if kind == "rat" else "walk"))
+	var glide := ["priest", "archpriest", "whisper", "silent_warden", "ghost_hunter", "mourner", "weeping_mother", "raven"]
+	root.set_meta("gait", "glide" if kind in glide else ("scurry" if kind == "rat" else "walk"))
 	# Gözler: parlayan köz (bake dışında kalsın diye ayrı)
 	var eyes := Node3D.new()
 	eyes.add_to_group("no_bake")
@@ -56,6 +67,19 @@ static func build(kind: String, h: float, bone: StandardMaterial3D) -> Node3D:
 	elif kind == "hound":
 		for x in [-0.07, 0.07]:
 			MK.add(eyes, MK.sphere(0.04, 4), em, Vector3(x, 0.88, -0.78))
+	elif kind in ["whisper", "silent_warden", "ghost_hunter", "mourner", "weeping_mother"]:
+		var cyan := MK.glow(Color(0.55, 0.95, 1.0), 1.4)
+		var ey: float = {"whisper": 1.42, "silent_warden": 1.42, "ghost_hunter": 1.45, "mourner": 1.47, "weeping_mother": 1.47}[kind]
+		for x in [-0.06, 0.06]:
+			MK.add(eyes, MK.sphere(0.04, 4), cyan, Vector3(x, ey, -0.17))
+	elif kind == "raven":
+		for x in [-0.05, 0.05]:
+			MK.add(eyes, MK.sphere(0.035, 4), MK.glow(Color(0.55, 0.95, 1.0), 1.4), Vector3(x, 0.62, -0.32))
+	elif kind == "rootdead":
+		for x in [-0.07, 0.07]:
+			MK.add(eyes, MK.sphere(0.045, 4), MK.glow(Color(1.0, 0.7, 0.25), 1.8), Vector3(x, 1.42, -0.24))
+		# Sırttaki kabuk yarığı (zayıf nokta): turuncu ışıyan çatlak
+		MK.add(eyes, MK.box(Vector3(0.08, 0.5, 0.04)), MK.glow(Color(1.0, 0.55, 0.15), 1.6), Vector3(0, 1.05, 0.33))
 	elif kind == "priest" or kind == "archpriest":
 		var pale := MK.glow(Color(0.45, 0.95, 0.7), 1.2)
 		for x in [-0.06, 0.06]:
@@ -246,3 +270,108 @@ static func _priest(b: Node3D, bone: StandardMaterial3D) -> void:
 
 static func dark_cage() -> StandardMaterial3D:
 	return MK.mat(DARK)
+
+
+
+# ---------------------------------------------------------------- Fısıltılı Orman ruhları
+# Ruhların gövdesi ortak "bone" malzemesini kullanır; enemy.gd onu yarı saydam soluk mavi yapar.
+
+## Fısıltı: aşağıya doğru incelen yırtık cüppeli hayalet, uzun pençeli kollar. Sessiz Bekçi: tırpan kollu, boynuzlu.
+static func _whisper(b: Node3D, ghost: StandardMaterial3D, warden: bool) -> void:
+	MK.add(b, MK.cyl(0.26, 0.05, 1.0, 7), ghost, Vector3(0, 0.75, 0))
+	for k in 4:
+		var a := TAU * k / 4.0 + 0.4
+		MK.add(b, MK.box(Vector3(0.08, 0.45, 0.03)), ghost, Vector3(cos(a) * 0.12, 0.22, sin(a) * 0.12), Vector3(0, -rad_to_deg(a), 12))
+	MK.add(b, MK.box(Vector3(0.44, 0.34, 0.26)), ghost, Vector3(0, 1.16, 0))
+	MK.add(b, MK.cone(0.2, 0.42, 6), ghost, Vector3(0, 1.5, 0.03))
+	MK.add(b, MK.box(Vector3(0.2, 0.16, 0.06)), MK.mat(Color("0d1418")), Vector3(0, 1.42, -0.13))
+	for x in [-0.26, 0.26]:
+		MK.add(b, MK.box(Vector3(0.07, 0.6, 0.07)), ghost, Vector3(x, 1.05, -0.2), Vector3(55, 0, 0))
+		if warden:
+			# Tırpan: uzun sap ve kavisli bıçak
+			MK.add(b, MK.box(Vector3(0.05, 1.2, 0.05)), MK.mat(Color("2a2f33")), Vector3(x * 1.3, 0.95, -0.55), Vector3(70, 0, 0))
+			MK.add(b, MK.box(Vector3(0.7, 0.05, 0.16)), MK.mat(Color("9fb4bb"), 0.4), Vector3(x * 1.3 + signf(x) * 0.3, 1.2, -1.05))
+		else:
+			for c in 3:
+				MK.add(b, MK.cone(0.025, 0.16, 3), ghost, Vector3(x + (c - 1) * 0.04, 0.85, -0.52), Vector3(-80, 0, 0))
+	if warden:
+		for x in [-0.12, 0.12]:
+			MK.add(b, MK.cone(0.05, 0.35, 4), MK.mat(Color("2a2f33")), Vector3(x, 1.75, 0.02), Vector3(-20, 0, x * 120))
+
+
+## Kök Ölüsü: ağaç gövdesine gömülmüş ceset; omuzlardan dallar, bacak yerine kökler, sırtında kabuk.
+static func _rootdead(b: Node3D, bone: StandardMaterial3D) -> void:
+	var bark := MK.mat(Color(0.28, 0.21, 0.15))
+	var moss := MK.mat(Color(0.3, 0.38, 0.26))
+	for x in [-0.16, 0.16]:
+		var leg := _leg(b, Vector3(x, 0.62, 0), 0.0 if x < 0 else PI)
+		MK.add(leg, MK.cyl(0.08, 0.13, 0.64, 5), bark, Vector3(0, -0.32, 0))
+		for k in 3:
+			MK.add(leg, MK.box(Vector3(0.06, 0.06, 0.3)), bark, Vector3((k - 1) * 0.07, -0.6, -0.08), Vector3(0, (k - 1) * 30, 0))
+	MK.add(b, MK.cyl(0.3, 0.26, 0.8, 7), bark, Vector3(0, 1.0, 0.05))
+	MK.add(b, MK.box(Vector3(0.5, 0.6, 0.12)), bark, Vector3(0, 1.05, 0.28))
+	# Gövdeden dışarı çıkan ceset: göğüs, kollar, kafatası
+	for i in 3:
+		MK.add(b, MK.box(Vector3(0.3 - i * 0.04, 0.04, 0.06)), bone, Vector3(0, 0.95 + i * 0.09, -0.26))
+	for x in [-0.3, 0.3]:
+		MK.add(b, MK.box(Vector3(0.08, 0.55, 0.08)), bone, Vector3(x, 1.05, -0.22), Vector3(30, 0, x * 30))
+		MK.add(b, MK.box(Vector3(0.05, 0.05, 0.2)), bone, Vector3(x * 1.2, 0.8, -0.45))
+	MK.add(b, MK.sphere(0.16, 6), bone, Vector3(0, 1.45, -0.12))
+	MK.add(b, MK.box(Vector3(0.16, 0.06, 0.12)), bone, Vector3(0, 1.32, -0.18))
+	# Omuzlardan ve sırttan dallar, yosun
+	for p in [Vector3(-0.3, 1.45, 0.1), Vector3(0.32, 1.5, 0.12), Vector3(0.05, 1.7, 0.22)]:
+		MK.add(b, MK.cyl(0.02, 0.06, 0.8, 5), bark, p + Vector3(0, 0.35, 0), Vector3(-15, 0, -p.x * 80))
+		MK.add(b, MK.sphere(0.18, 5), moss, p + Vector3(-p.x * 0.4, 0.75, 0))
+	MK.add(b, MK.box(Vector3(0.55, 0.12, 0.4)), moss, Vector3(0, 1.38, 0.08))
+
+
+## Hayalet Avcı: kapüşonlu ruh, elinde ışıyan uzun yay, sırtında sadak.
+static func _ghost_hunter(b: Node3D, ghost: StandardMaterial3D) -> void:
+	MK.add(b, MK.cyl(0.22, 0.05, 1.0, 7), ghost, Vector3(0, 0.75, 0))
+	MK.add(b, MK.box(Vector3(0.42, 0.36, 0.24)), ghost, Vector3(0, 1.16, 0))
+	MK.add(b, MK.cone(0.21, 0.45, 6), ghost, Vector3(0, 1.52, 0.04))
+	MK.add(b, MK.box(Vector3(0.2, 0.15, 0.06)), MK.mat(Color("0d1418")), Vector3(0, 1.44, -0.13))
+	MK.add(b, MK.box(Vector3(0.07, 0.45, 0.07)), ghost, Vector3(-0.3, 1.1, -0.2), Vector3(70, 0, 0))
+	MK.add(b, MK.box(Vector3(0.07, 0.45, 0.07)), ghost, Vector3(0.26, 1.15, -0.05), Vector3(40, 0, 0))
+	var bow := MK.glow(Color(0.6, 0.95, 1.0), 1.0)
+	for i in 6:
+		var t := (float(i) + 0.5) / 6.0 - 0.5
+		MK.add(b, MK.box(Vector3(0.035, 0.22, 0.035)), bow, Vector3(-0.38, 1.1 + t * 1.2, -0.42 - 0.14 * (1.0 - pow(t * 2.0, 2))), Vector3(t * 60, 0, 0))
+	MK.add(b, MK.cyl(0.07, 0.07, 0.45, 6), MK.mat(Color("2b3a40")), Vector3(0.12, 1.15, 0.2), Vector3(-15, 0, -20))
+
+
+## Yas Tutan: peçeli, uzun etekli kadın ruhu, elleri yüzünde. Ağlayan Ana: dikenli taçlı, uzun saçlı, dev.
+static func _mourner(b: Node3D, ghost: StandardMaterial3D, queen: bool) -> void:
+	MK.add(b, MK.cone(0.42, 1.15, 8), ghost, Vector3(0, 0.58, 0))
+	MK.add(b, MK.box(Vector3(0.36, 0.34, 0.22)), ghost, Vector3(0, 1.2, 0))
+	MK.add(b, MK.sphere(0.15, 6), ghost, Vector3(0, 1.48, 0))
+	# Peçe ve uzun saç
+	var veil := MK.mat(Color("1d2a30"))
+	MK.add(b, MK.box(Vector3(0.36, 0.7, 0.05)), veil, Vector3(0, 1.3, 0.14), Vector3(-6, 0, 0))
+	MK.add(b, MK.cone(0.2, 0.25, 6), veil, Vector3(0, 1.64, 0.02))
+	# Eller yüzde (yas)
+	for x in [-0.1, 0.1]:
+		MK.add(b, MK.box(Vector3(0.07, 0.36, 0.07)), ghost, Vector3(x * 1.6, 1.3, -0.1), Vector3(-40, 0, signf(x) * 25))
+		MK.add(b, MK.box(Vector3(0.09, 0.12, 0.05)), ghost, Vector3(x * 0.7, 1.47, -0.17))
+	if queen:
+		var thorn := MK.mat(Color("2a2f33"))
+		for k in 7:
+			var a := TAU * k / 7.0
+			MK.add(b, MK.cone(0.03, 0.22, 4), thorn, Vector3(cos(a) * 0.15, 1.72, 0.02 + sin(a) * 0.15))
+		for k in 6:
+			MK.add(b, MK.box(Vector3(0.05, 0.9, 0.04)), veil, Vector3(-0.15 + k * 0.06, 1.0, 0.2), Vector3(-4, 0, 0))
+		# Eteğinden sarkan ruh çocukların elleri
+		for k in 5:
+			var a := TAU * k / 5.0
+			MK.add(b, MK.box(Vector3(0.05, 0.25, 0.05)), ghost, Vector3(cos(a) * 0.45, 0.15, sin(a) * 0.45), Vector3(0, 0, 25))
+
+
+## Kuzgun Ruhu: açık kanatlı hayalet kuş (havada uçar).
+static func _raven(b: Node3D, ghost: StandardMaterial3D) -> void:
+	MK.add(b, MK.box(Vector3(0.2, 0.2, 0.5)), ghost, Vector3(0, 0.55, 0))
+	MK.add(b, MK.sphere(0.12, 5), ghost, Vector3(0, 0.62, -0.28))
+	MK.add(b, MK.cone(0.05, 0.18, 4), MK.mat(Color("1b2226")), Vector3(0, 0.6, -0.44), Vector3(-90, 0, 0))
+	for x in [-1.0, 1.0]:
+		MK.add(b, MK.box(Vector3(0.55, 0.03, 0.28)), ghost, Vector3(x * 0.36, 0.62, 0.02), Vector3(0, 0, x * 18))
+		MK.add(b, MK.box(Vector3(0.3, 0.03, 0.2)), ghost, Vector3(x * 0.72, 0.72, 0.08), Vector3(0, 0, x * 30))
+	MK.add(b, MK.box(Vector3(0.18, 0.03, 0.25)), ghost, Vector3(0, 0.55, 0.36))

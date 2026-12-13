@@ -1,10 +1,13 @@
 extends Node3D
 ## Düşman önizleme sahnesi: Kül Ovası düşmanlarını oyundaki izometrik açıyla yan yana gösterir.
 ## Üstlerinde Arkham tarzı uyarılar (beyaz, kırmızı, sarı), rahibin kalkanı ve bir kemik yığını.
-## Komut satırı: -- --shot <klasör> ile ekran görüntüsü alıp kapanır.
+## Komut satırı: -- --shot <klasör> ile ekran görüntüsü alıp kapanır; -- --forest ile Fısıltılı Orman ruhları.
 
 const EnemyScript := preload("res://scripts/enemy.gd")
-const KINDS := ["skeleton", "archer", "rat", "hound", "priest", "brute", "boss"]
+const ASH := ["skeleton", "archer", "rat", "hound", "priest", "brute", "boss"]
+const FOREST := ["whisper", "raven", "ghost_hunter", "mourner", "rootdead", "silent_warden", "weeping_mother"]
+const BOSSES := ["boss", "archpriest", "weeping_mother", "silent_warden"]
+var KINDS: Array = ASH
 
 var _cam: Camera3D
 var _enemies := {}
@@ -35,6 +38,9 @@ func _ready() -> void:
 	ground.material_override = gm
 	add_child(ground)
 
+	if OS.get_cmdline_user_args().has("--forest"):
+		KINDS = FOREST
+		gm.albedo_color = Color(0.2, 0.25, 0.21)
 	var spacing := [0.0, 2.0, 1.7, 1.7, 2.0, 2.0, 2.6]
 	var x := -6.0
 	for i in KINDS.size():
@@ -43,11 +49,13 @@ func _ready() -> void:
 		e.set_script(EnemyScript)
 		e.kind = KINDS[i]
 		e.is_brute = KINDS[i] == "brute"
-		e.is_boss = KINDS[i] == "boss"
+		e.is_boss = KINDS[i] in BOSSES
 		e.position = Vector3(1, 0, -1).normalized() * x
 		add_child(e)
 		e._visual.rotation.y = deg_to_rad(215)
 		_enemies[KINDS[i]] = e
+		if e.cloaked:
+			e._set_cloak(false, true)
 
 	_cam = Camera3D.new()
 	_cam.projection = Camera3D.PROJECTION_ORTHOGONAL
@@ -87,6 +95,16 @@ func _shoot(dir: String) -> void:
 	for f in 4:
 		await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(dir.path_join("dusmanlar.png"))
+	if KINDS == FOREST:
+		for k in ["whisper", "ghost_hunter", "mourner", "rootdead", "weeping_mother", "silent_warden"]:
+			_enemies[k]._visual.rotation.y = deg_to_rad(200)
+			_cam.size = 3.6 if k in BOSSES else 2.6
+			_place_camera(_enemies[k].position + Vector3(0, 1.5 if k in BOSSES else 0.9, 0))
+			for f in 4:
+				await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png(dir.path_join("orman_%s.png" % k))
+		get_tree().quit()
+		return
 	_warnings()
 	for f in 8:
 		await RenderingServer.frame_post_draw
