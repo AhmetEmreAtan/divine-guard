@@ -93,7 +93,7 @@ func _ready() -> void:
 	_build_action_bar(root)
 	_build_item_bar(root)
 
-	_help = _label("WASD hareket · Fare nişan · Sol tık kombo · Sağ tık ağır saldırı · Boşluk atılma · Shift C X Z yetenekler · 1 iksir · E Ocak · V binek · T karakter ağacı · L +1 seviye (test) · Esc menü", 13, TEXT)
+	_help = _label("WASD hareket · Fare nişan · Sol tık kombo · Sağ tık ağır saldırı · Boşluk zıplama · Ctrl/Q atılma · Shift C X Z yetenekler · 1 iksir · E Ocak · V binek · T karakter ağacı · L +1 seviye (test) · Esc menü", 13, TEXT)
 	_help.position = Vector2(16, 10)
 	_help.modulate.a = 0.8
 	root.add_child(_help)
@@ -309,7 +309,7 @@ func _slot_defs() -> Array:
 	for i in order.size():
 		var d: Dictionary = SkillData.SKILLS[order[i]]
 		defs.append({"kind": d["icon"], "key": SkillData.KEYS[i], "name": d["name"], "id": order[i], "unlock": SkillData.UNLOCK[i]})
-	defs.append({"kind": "dash", "key": "Boşluk", "name": "Atılma", "id": "dash"})
+	defs.append({"kind": "dash", "key": "Ctrl", "name": "Atılma", "id": "dash"})
 	return defs
 
 

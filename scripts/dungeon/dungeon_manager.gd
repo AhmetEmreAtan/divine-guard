@@ -114,6 +114,7 @@ func _clear_enemies() -> void:
 func _place_player(pos: Vector3) -> void:
 	main.player.global_position = pos
 	main.player.velocity = Vector3.ZERO
+	main.player.cam_y = pos.y
 	main.camera.global_position = pos + main.camera.offset
 
 

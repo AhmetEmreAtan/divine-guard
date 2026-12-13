@@ -120,7 +120,8 @@ func _setup_input() -> void:
 		"move_left": [KEY_A, KEY_LEFT],
 		"move_right": [KEY_D, KEY_RIGHT],
 		"attack": [KEY_J],
-		"dash": [KEY_SPACE, KEY_K],
+		"jump": [KEY_SPACE],
+		"dash": [KEY_CTRL, KEY_Q, KEY_K],
 		"heavy_attack": [KEY_U],
 		"skill_speed": [KEY_SHIFT],
 		"skill_heal": [KEY_C],
@@ -145,7 +146,7 @@ func _setup_input() -> void:
 	var mouse := InputEventMouseButton.new()
 	mouse.button_index = MOUSE_BUTTON_LEFT
 	InputMap.action_add_event("attack", mouse)
-	# Sağ tık: ağır saldırı (atılma Boşluk'ta)
+	# Sağ tık: ağır saldırı (atılma Ctrl / Q'da)
 	var rmouse := InputEventMouseButton.new()
 	rmouse.button_index = MOUSE_BUTTON_RIGHT
 	InputMap.action_add_event("heavy_attack", rmouse)
@@ -297,15 +298,31 @@ func _start_next_wave() -> void:
 
 
 func _spawn_pos(min_d: float, max_d: float) -> Vector3:
-	var angle := randf() * TAU
-	var dist := randf_range(min_d, max_d)
-	var pos := player.global_position + Vector3(cos(angle) * dist, 0.0, sin(angle) * dist)
-	# Ocak'ın ışığının içinde doğmasınlar: köy sınırının dışına it
-	var flat := Vector2(pos.x, pos.z)
-	if flat.length() < 32.0:
-		flat = flat.normalized() * 32.0 if flat.length() > 0.1 else Vector2(0, -32)
-		pos = Vector3(flat.x, 0.0, flat.y)
+	var pos := Vector3.ZERO
+	for attempt in 8:
+		var angle := randf() * TAU
+		var dist := randf_range(min_d, max_d)
+		pos = player.global_position + Vector3(cos(angle) * dist, 0.0, sin(angle) * dist)
+		pos.y = 0.0
+		# Ocak'ın ışığının içinde doğmasınlar: köy sınırının dışına it
+		var flat := Vector2(pos.x, pos.z)
+		if flat.length() < 32.0:
+			flat = flat.normalized() * 32.0 if flat.length() > 0.1 else Vector2(0, -32)
+			pos = Vector3(flat.x, 0.0, flat.y)
+		if _spot_clear(pos):
+			break  # kaya/kule içinde doğmasın
 	return pos
+
+
+## Bu noktada (yerde) dünya çarpışması yok mu?
+func _spot_clear(pos: Vector3) -> bool:
+	var q := PhysicsShapeQueryParameters3D.new()
+	var sph := SphereShape3D.new()
+	sph.radius = 0.8
+	q.shape = sph
+	q.transform = Transform3D(Basis.IDENTITY, pos + Vector3(0, 0.9, 0))
+	q.collision_mask = 1
+	return get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
 
 
 func _spawn_enemy(kind: String, at := Vector3.INF) -> CharacterBody3D:
