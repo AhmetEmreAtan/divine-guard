@@ -256,3 +256,136 @@ const BASIC_GUIDE := {
 	},
 }
 const DASH_GUIDE := "Hareket ettiğin yöne hızla atılırsın; atılma sırasında hasar almazsın. Saldırılardan kaçmak için en önemli hareket."
+
+
+## Yetenek uzmanlıkları: yetenek Sv 3'e ve Sv 5'e ulaşınca iki seçenekten biri seçilir (sıfırlamadan değişmez).
+## mul: değeri çarpar, add: değere ekler (skill_stats'ta uygulanır). Özel davranışlı olanların kimliği
+## player.gd içinde kontrol edilir (ör. "fireball_triple").
+const MOD_LEVELS := [3, 5]
+const SKILL_MODS := {
+	# ------------------------------------------------ Kutsal Savaşçı
+	"divine_speed": [
+		[{"id": "ds_wind", "name": "Rüzgâr Gibi", "desc": "Hız artışı %50 daha fazla.", "mul": {"bonus": 1.5}},
+		 {"id": "ds_long", "name": "Uzun Yol", "desc": "Süre %60 daha uzun.", "mul": {"duration": 1.6}}],
+		[{"id": "speed_invuln", "name": "Işık Perdesi", "desc": "Hızlanınca 1 sn hiç hasar almazsın."},
+		 {"id": "ds_fresh", "name": "Tazelenme", "desc": "Bekleme süresi -%35.", "mul": {"cooldown": 0.65}}],
+	],
+	"divine_heal": [
+		[{"id": "dh_more", "name": "Bol Şifa", "desc": "İyileşme %60 daha fazla.", "mul": {"heal": 1.6}},
+		 {"id": "dh_fast", "name": "Çabuk Dua", "desc": "Bekleme süresi -%35.", "mul": {"cooldown": 0.65}}],
+		[{"id": "heal_burst", "name": "Kutsal Işık", "desc": "İyileşirken 3 m çevreye 20 hasar verirsin."},
+		 {"id": "heal_ward", "name": "Arınma", "desc": "İyileştikten sonra 4 sn alınan hasar -%25."}],
+	],
+	"light_burst": [
+		[{"id": "lb_wide", "name": "Geniş Patlama", "desc": "Alan %40 daha büyük.", "mul": {"radius": 1.4}},
+		 {"id": "lb_dense", "name": "Yoğun Işık", "desc": "Hasar +%35.", "mul": {"damage": 1.35}}],
+		[{"id": "burst_double", "name": "Çifte Patlama", "desc": "0,6 sn sonra yarı hasarlı ikinci bir patlama."},
+		 {"id": "lb_fast", "name": "Kör Edici", "desc": "Bekleme süresi -%30.", "mul": {"cooldown": 0.7}}],
+	],
+	"guardian_aura": [
+		[{"id": "ga_iron", "name": "Demir İrade", "desc": "Hasar azaltma %60 daha fazla.", "mul": {"reduction": 1.6}},
+		 {"id": "ga_long", "name": "Uzun Koruma", "desc": "Süre %50 daha uzun.", "mul": {"duration": 1.5}}],
+		[{"id": "ga_pull", "name": "Geniş Çekim", "desc": "Çekim alanı %60 daha büyük.", "mul": {"radius": 1.6}},
+		 {"id": "ga_fast", "name": "Kalkan Duvarı", "desc": "Bekleme süresi -%30.", "mul": {"cooldown": 0.7}}],
+	],
+	# ------------------------------------------------ Işık Büyücüsü
+	"holy_blink": [
+		[{"id": "hb_far", "name": "Uzak Işık", "desc": "Mesafe %50 daha uzun.", "mul": {"distance": 1.5}},
+		 {"id": "hb_fast", "name": "Kıpırtı", "desc": "Bekleme süresi -%30.", "mul": {"cooldown": 0.7}}],
+		[{"id": "blink_burst", "name": "Işık İzi", "desc": "Ayrıldığın yerde 2,5 m'lik 25 hasarlık patlama kalır."},
+		 {"id": "blink_haste", "name": "Yankı", "desc": "Işınlanınca 3 sn +%25 koşu hızı."}],
+	],
+	"light_shield": [
+		[{"id": "ls_thick", "name": "Kalın Kalkan", "desc": "Emilim %60 daha fazla.", "mul": {"absorb": 1.6}},
+		 {"id": "ls_long", "name": "Kalıcı Kalkan", "desc": "Süre %60 daha uzun.", "mul": {"duration": 1.6}}],
+		[{"id": "shield_nova", "name": "Patlayan Kalkan", "desc": "Kalkan kırılınca 3 m çevreye 30 hasar verir."},
+		 {"id": "ls_fast", "name": "Hızlı Örgü", "desc": "Bekleme süresi -%30.", "mul": {"cooldown": 0.7}}],
+	],
+	"holy_fireball": [
+		[{"id": "hf_hot", "name": "Kızgın Alev", "desc": "Hasar +%30.", "mul": {"damage": 1.3}},
+		 {"id": "hf_wide", "name": "Büyük Patlama", "desc": "Patlama alanı %50 daha büyük.", "mul": {"radius": 1.5}}],
+		[{"id": "fireball_triple", "name": "Üçlü Ateş", "desc": "Yelpaze gibi üç ateş topu atarsın."},
+		 {"id": "hf_fast", "name": "Ateş Seli", "desc": "Bekleme süresi -%35.", "mul": {"cooldown": 0.65}}],
+	],
+	"sky_rain": [
+		[{"id": "sr_long", "name": "Uzun Yağmur", "desc": "Süre %50 daha uzun.", "mul": {"duration": 1.5}},
+		 {"id": "sr_wide", "name": "Geniş Gök", "desc": "Alan %35 daha büyük.", "mul": {"radius": 1.35}}],
+		[{"id": "sr_hard", "name": "Sağanak", "desc": "Saniyedeki hasar +%40.", "mul": {"dps": 1.4}},
+		 {"id": "sr_fast", "name": "Sık Bulut", "desc": "Bekleme süresi -%35.", "mul": {"cooldown": 0.65}}],
+	],
+	# ------------------------------------------------ Işık Okçusu
+	"wind_step": [
+		[{"id": "ws_far", "name": "Uzun Sıçrayış", "desc": "Mesafe %50 daha uzun.", "mul": {"distance": 1.5}},
+		 {"id": "ws_fast", "name": "Hafif Ayak", "desc": "Bekleme süresi -%30.", "mul": {"cooldown": 0.7}}],
+		[{"id": "step_volley", "name": "Geri Atış", "desc": "Sıçrarken önüne 3 ok atarsın (her biri 15 hasar)."},
+		 {"id": "ws_spirit", "name": "Rüzgâr Ruhu", "desc": "Sıçradıktan sonra +%25 koşu hızı.", "add": {"speed": 0.25}}],
+	],
+	"holy_arrow": [
+		[{"id": "ha_sharp", "name": "Keskin Uç", "desc": "Hasar +%35.", "mul": {"damage": 1.35}},
+		 {"id": "ha_pierce", "name": "Delici", "desc": "2 düşmanı daha delip geçer.", "add": {"pierce": 2}}],
+		[{"id": "arrow_multi", "name": "Çoklu Ok", "desc": "Yelpaze gibi üç ok atarsın."},
+		 {"id": "ha_fast", "name": "Seri El", "desc": "Bekleme süresi -%35.", "mul": {"cooldown": 0.65}}],
+	],
+	"arrow_rain": [
+		[{"id": "ar_wide", "name": "Geniş Sağanak", "desc": "Alan %35 daha büyük.", "mul": {"radius": 1.35}},
+		 {"id": "ar_long", "name": "Uzun Sağanak", "desc": "Süre %50 daha uzun.", "mul": {"duration": 1.5}}],
+		[{"id": "ar_hard", "name": "Çelik Yağmur", "desc": "Saniyedeki hasar +%40.", "mul": {"dps": 1.4}},
+		 {"id": "ar_fast", "name": "Dolu Sadak", "desc": "Bekleme süresi -%35.", "mul": {"cooldown": 0.65}}],
+	],
+	"hawk_eye": [
+		[{"id": "he_sharp", "name": "Keskin Bakış", "desc": "Kritik artışı %50 daha fazla.", "mul": {"crit": 1.5}},
+		 {"id": "he_long", "name": "Sabırlı Av", "desc": "Süre %50 daha uzun.", "mul": {"duration": 1.5}}],
+		[{"id": "hawk_dmg", "name": "Avcı Gözü", "desc": "Şahin Gözü sürerken +%20 hasar."},
+		 {"id": "he_fast", "name": "Tetikte", "desc": "Bekleme süresi -%30.", "mul": {"cooldown": 0.7}}],
+	],
+	# ------------------------------------------------ İlahi Yargıç
+	"light_step": [
+		[{"id": "lst_far", "name": "Uzun Gölge", "desc": "Menzil %40 daha uzun.", "mul": {"range": 1.4}},
+		 {"id": "lst_deep", "name": "Derin Yara", "desc": "Sonraki vuruşun ek hasarı %50 daha fazla.", "mul": {"bonus": 1.5}}],
+		[{"id": "step_invuln", "name": "Gölge Dansı", "desc": "Işınlandıktan sonra 1 sn hiç hasar almazsın."},
+		 {"id": "lst_fast", "name": "Sessiz Adım", "desc": "Bekleme süresi -%35.", "mul": {"cooldown": 0.65}}],
+	],
+	"judgment_mark": [
+		[{"id": "jm_deep", "name": "Ağır Mühür", "desc": "Ek hasar %40 daha fazla.", "mul": {"amp": 1.4}},
+		 {"id": "jm_long", "name": "Kalıcı Mühür", "desc": "Süre %50 daha uzun.", "mul": {"duration": 1.5}}],
+		[{"id": "mark_spread", "name": "Yayılan Hüküm", "desc": "Hedefin yakınındaki 2 düşman daha işaretlenir."},
+		 {"id": "jm_fast", "name": "Hızlı Yargı", "desc": "Bekleme süresi -%35.", "mul": {"cooldown": 0.65}}],
+	],
+	"blade_storm": [
+		[{"id": "bs_wide", "name": "Geniş Girdap", "desc": "Alan %30 daha büyük.", "mul": {"radius": 1.3}},
+		 {"id": "bs_long", "name": "Uzun Fırtına", "desc": "Süre %50 daha uzun.", "mul": {"duration": 1.5}}],
+		[{"id": "bs_hard", "name": "Keskin Rüzgâr", "desc": "Saniyedeki hasar +%40.", "mul": {"dps": 1.4}},
+		 {"id": "storm_haste", "name": "Kasırga", "desc": "Fırtına sürerken +%30 koşu hızı."}],
+	],
+	"final_verdict": [
+		[{"id": "fv_wide", "name": "Geniş Hüküm", "desc": "İnfaz eşiği %30 daha yüksek.", "mul": {"threshold": 1.3}},
+		 {"id": "fv_heavy", "name": "Ağır Ceza", "desc": "İnfaz edilemeyene verdiği hasar +%40.", "mul": {"damage": 1.4}}],
+		[{"id": "verdict_reset", "name": "Zincirleme", "desc": "İnfaz edince bekleme süresi sıfırlanır."},
+		 {"id": "fv_fast", "name": "Sık Hüküm", "desc": "Bekleme süresi -%30.", "mul": {"cooldown": 0.7}}],
+	],
+}
+
+
+static func find_mod(skill_id: String, mod_id: String) -> Dictionary:
+	for tier in SKILL_MODS.get(skill_id, []):
+		for o in tier:
+			if o["id"] == mod_id:
+				return o
+	return {}
+
+
+## Seviye değerlerine seçilen uzmanlıkları uygular (yeni sözlük döner).
+static func apply_mods(skill_id: String, base: Dictionary, chosen: Array) -> Dictionary:
+	if chosen.is_empty():
+		return base
+	var st := base.duplicate()
+	for mid in chosen:
+		var o := find_mod(skill_id, str(mid))
+		for k in o.get("mul", {}):
+			if st.has(k):
+				st[k] = st[k] * o["mul"][k]
+		for k in o.get("add", {}):
+			st[k] = st.get(k, 0) + o["add"][k]
+	if st.has("pierce"):
+		st["pierce"] = int(st["pierce"])
+	return st

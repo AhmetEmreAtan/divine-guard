@@ -57,7 +57,18 @@ var skill_points := 0
 
 # Karakter ağacı (TreeData): harcanmamış puan = kazanılan - harcanan
 var attrs := {"guc": 0, "dayaniklilik": 0, "ceviklik": 0, "irade": 0}
-var virtues := {"cesaret": 0, "merhamet": 0, "adalet": 0, "sabir": 0}  # her dalda alınan düğüm sayısı (0-3)
+var virtues := {"cesaret": [], "merhamet": [], "adalet": [], "sabir": []}  # her dalda kademe sırasıyla alınan düğüm kimlikleri
+var skill_mods := {}  # yetenek kimliği -> seçilen uzmanlık kimlikleri [Sv3, Sv5]
+var perks := {}  # etkin pasiflerin kimlikleri (nitelik eşikleri, erdemler, uzmanlıklar); recalc_stats kurar
+var _rage_timer := 0.0  # Öfke
+var _cry_timer := 0.0  # Savaş Narası
+var _undying_cd := 0.0  # Ölümsüz
+var _wind_cd := 0.0  # İkinci Nefes bekleme
+var _wind_t := 0.0  # İkinci Nefes süresi
+var _scale_timer := 0.0  # Terazi
+var _after_dash_t := 0.0  # Sebat
+var _storm_t := 0.0  # Kasırga
+var _regen_acc := 0.0
 var near_hearth := false  # main ayarlar: puan sıfırlama Ocak'ta
 var _base_hp := 100.0
 var _base_speed := 7.0
@@ -237,6 +248,7 @@ func _physics_process(delta: float) -> void:
 	_potion_cd = max(_potion_cd - delta, 0.0)
 	_rush_timer = max(_rush_timer - delta, 0.0)
 	_solace_timer = max(_solace_timer - delta, 0.0)
+	_update_perks(delta)
 	_update_poison(delta)
 	if _attack.is_empty():
 		_calm_t += delta
@@ -265,7 +277,11 @@ func _physics_process(delta: float) -> void:
 		if not on_ground:
 			_air_dashed = true  # havada bir kez atılınabilir (boşluk geçmek için)
 		_start_dash(move_dir.normalized() if move_dir.length() > 0.1 else facing, DASH_SPEED, DASH_TIME)
-		_dash_cd = DASH_COOLDOWN * (0.8 if has_virtue("sabir", 1) else 1.0)
+		_dash_cd = DASH_COOLDOWN * dash_cd_mult()
+		if has_perk("sonsuz_sabir"):
+			_invuln = max(_invuln, DASH_TIME + 0.3)
+		if has_perk("sebat"):
+			_after_dash_t = 1.5
 
 	in_water = on_ground and global_position.y < 0.15 and not mounted and WMap.is_water(Vector2(global_position.x, global_position.z))
 	if _pull_timer > 0.0:
@@ -279,7 +295,7 @@ func _physics_process(delta: float) -> void:
 		velocity = _dash_dir * _dash_speed
 	else:
 		var move_mul: float = _attack["move"] if not _attack.is_empty() else 1.0
-		var target_vel := move_dir * move_speed * move_mul * (1.0 + (_speed_bonus if speed_timer > 0.0 else 0.0) + (0.2 if _rush_timer > 0.0 else 0.0)) * (MOUNT_SPEED if mounted else 1.0)
+		var target_vel := move_dir * move_speed * move_mul * (1.0 + (_speed_bonus if speed_timer > 0.0 else 0.0) + (0.2 if _rush_timer > 0.0 else 0.0) + (0.3 if _storm_t > 0.0 else 0.0)) * (MOUNT_SPEED if mounted else 1.0)
 		if slow_timer > 0.0:
 			slow_timer -= delta
 			target_vel *= slow_mult
@@ -467,8 +483,18 @@ func _enemy_near_aim(max_dist: float) -> Node3D:
 func damage_mult() -> float:
 	var m: float = (1.0 + AttackData.DMG_PER_LEVEL * (level - 1)) * (1.0 + WEAPON_BONUS * weapon_level)
 	m *= 1.0 + TreeData.ATTRS["guc"]["per"]["damage"] * attrs["guc"]
-	if has_virtue("cesaret", 1) and health < max_health * 0.35:
+	if has_perk("son_direnis") and health < max_health * 0.35:
 		m *= 1.15
+	if has_perk("titan"):
+		m *= 1.1
+	if has_perk("kahraman"):
+		m *= 1.1
+	if _rage_timer > 0.0:
+		m *= 1.12
+	if _cry_timer > 0.0:
+		m *= 1.15
+	if has_perk("hawk_dmg") and crit_timer > 0.0:
+		m *= 1.2
 	return m
 
 
@@ -478,8 +504,8 @@ func crit_chance() -> float:
 
 # ---------------------------------------------------------------- Karakter ağacı
 
-func has_virtue(branch: String, rank: int) -> bool:
-	return virtues.get(branch, 0) >= rank
+func has_perk(id: String) -> bool:
+	return perks.has(id)
 
 
 func attr_points() -> int:
@@ -492,26 +518,50 @@ func attr_points() -> int:
 func virtue_points() -> int:
 	var spent := 0
 	for k in virtues:
-		spent += virtues[k]
+		spent += virtues[k].size()
 	return TreeData.virtue_points_total(level) - spent
 
 
-## Nitelik ve erdemlerden türeyen değerleri yeniden hesaplar (can oranı korunur).
+## Nitelik, erdem ve uzmanlıklardan türeyen değerleri yeniden hesaplar (can oranı korunur).
 func recalc_stats() -> void:
+	perks.clear()
+	for k in attrs:
+		for pk in TreeData.ATTR_PERKS[k]:
+			if attrs[k] >= pk["at"]:
+				perks[pk["id"]] = true
+	for b in virtues:
+		for nid in virtues[b]:
+			perks[nid] = true
+	for sid in skill_mods:
+		for mid in skill_mods[sid]:
+			perks[mid] = true
 	var ratio := health / max_health if max_health > 0.0 else 1.0
 	max_health = _base_hp + AttackData.HP_PER_LEVEL * (level - 1) + TreeData.ATTRS["dayaniklilik"]["per"]["hp"] * attrs["dayaniklilik"]
+	if has_perk("kahraman"):
+		max_health *= 1.1
 	health = clampf(max_health * ratio, 1.0, max_health)
 	var c: Dictionary = TreeData.ATTRS["ceviklik"]["per"]
 	move_speed = _base_speed * (1.0 + c["speed"] * attrs["ceviklik"])
-	base_crit = _base_crit + c["crit"] * attrs["ceviklik"] + (0.05 if has_virtue("adalet", 3) else 0.0)
+	base_crit = _base_crit + c["crit"] * attrs["ceviklik"] + (0.05 if has_perk("hukum") else 0.0) + (0.05 if has_perk("keskin_goz") else 0.0)
 	health_changed.emit(health, max_health)
 
 
 func cooldown_mult() -> float:
 	var m: float = 1.0 - TreeData.ATTRS["irade"]["per"]["cooldown"] * attrs["irade"]
-	if has_virtue("sabir", 3):
+	if has_perk("derin_odak"):
 		m -= 0.1
 	return maxf(m, TreeData.COOLDOWN_FLOOR)
+
+
+func dash_cd_mult() -> float:
+	var m := 1.0
+	if has_perk("nefes"):
+		m -= 0.2
+	if has_perk("hafif_adim"):
+		m -= 0.15
+	if has_perk("sonsuz_sabir"):
+		m -= 0.1
+	return m
 
 
 func spend_attr(id: String) -> bool:
@@ -522,10 +572,10 @@ func spend_attr(id: String) -> bool:
 	return true
 
 
-## Erdem dalında sıradaki düğümü alabilir mi? "" = evet, değilse nedeni.
+## Erdem dalında sıradaki kademeyi alabilir mi? "" = evet, değilse nedeni.
 func virtue_block(branch: String) -> String:
-	var r: int = virtues[branch]
-	if r >= 3:
+	var r: int = virtues[branch].size()
+	if r >= TreeData.TIER_LEVEL.size():
 		return "tamam"
 	if level < TreeData.TIER_LEVEL[r]:
 		return "Sv %d" % TreeData.TIER_LEVEL[r]
@@ -534,19 +584,64 @@ func virtue_block(branch: String) -> String:
 	return ""
 
 
-func spend_virtue(branch: String) -> bool:
+## Erdem düğümünü alır: düğüm dalın sıradaki kademesinde olmalı (seçimli kademede ikisinden biri).
+func spend_virtue(branch: String, node_id := "") -> bool:
 	if not virtues.has(branch) or virtue_block(branch) != "":
 		return false
-	virtues[branch] += 1
+	var opts := TreeData.tier_nodes(branch, virtues[branch].size())
+	var pick: Dictionary = opts[0]
+	if node_id != "":
+		pick = {}
+		for o in opts:
+			if o["id"] == node_id:
+				pick = o
+		if pick.is_empty():
+			return false
+	elif opts.size() > 1:
+		return false  # seçimli kademe: hangi düğüm olduğu belirtilmeli
+	virtues[branch].append(pick["id"])
 	recalc_stats()
 	return true
+
+
+## Yetenek uzmanlığı: tier 0 = Sv 3, tier 1 = Sv 5. "" = seçilebilir, değilse nedeni.
+func mod_block(skill_id: String, tier: int) -> String:
+	var chosen: Array = skill_mods.get(skill_id, [])
+	if chosen.size() > tier:
+		return "seçildi"
+	if chosen.size() < tier:
+		return "önce Sv %d" % SkillData.MOD_LEVELS[tier - 1]
+	if skill_levels.get(skill_id, 0) < SkillData.MOD_LEVELS[tier]:
+		return "Sv %d" % SkillData.MOD_LEVELS[tier]
+	return ""
+
+
+func choose_mod(skill_id: String, tier: int, opt: int) -> bool:
+	if not SkillData.SKILL_MODS.has(skill_id) or mod_block(skill_id, tier) != "":
+		return false
+	var o: Dictionary = SkillData.SKILL_MODS[skill_id][tier][opt]
+	if not skill_mods.has(skill_id):
+		skill_mods[skill_id] = []
+	skill_mods[skill_id].append(o["id"])
+	recalc_stats()
+	return true
+
+
+## Seçilebilir ama seçilmemiş uzmanlık sayısı (arayüz için)
+func pending_mods() -> int:
+	var n := 0
+	for id in skill_order:
+		for t in 2:
+			if mod_block(id, t) == "":
+				n += 1
+	return n
 
 
 func reset_cost() -> int:
 	return TreeData.RESET_ASH_PER_LEVEL * level
 
 
-## Ocak'ta Kül özü karşılığı nitelik, erdem ve yetenek puanlarını geri verir.
+## Ocak'ta Kül özü karşılığı nitelik, erdem ve yetenek puanlarını (uzmanlıklar dahil) geri verir.
 func reset_tree() -> bool:
 	if not near_hearth or ash < reset_cost():
 		return false
@@ -554,7 +649,8 @@ func reset_tree() -> bool:
 	for k in attrs:
 		attrs[k] = 0
 	for k in virtues:
-		virtues[k] = 0
+		virtues[k] = []
+	skill_mods.clear()
 	for i in skill_order.size():
 		var id: String = skill_order[i]
 		if skill_levels[id] > 1:
@@ -567,10 +663,56 @@ func reset_tree() -> bool:
 
 ## main çağırır: bir düşman öldü.
 func on_kill() -> void:
-	if has_virtue("cesaret", 2):
+	if has_perk("kan_atesi"):
 		_rush_timer = 2.0
-	if has_virtue("merhamet", 3):
+	if has_perk("savas_narasi"):
+		_cry_timer = 3.0
+	if has_perk("lutuf"):
 		heal(3.0)
+
+
+## Ağaçtan gelen süreli etkiler ve can yenilenmesi.
+func _update_perks(delta: float) -> void:
+	_rage_timer = max(_rage_timer - delta, 0.0)
+	_cry_timer = max(_cry_timer - delta, 0.0)
+	_undying_cd = max(_undying_cd - delta, 0.0)
+	_wind_cd = max(_wind_cd - delta, 0.0)
+	_scale_timer = max(_scale_timer - delta, 0.0)
+	_after_dash_t = max(_after_dash_t - delta, 0.0)
+	_storm_t = max(_storm_t - delta, 0.0)
+	var regen := 0.0
+	if has_perk("can_pinari"):
+		regen += 0.5
+	if has_perk("bereket"):
+		regen += 0.6
+	if has_perk("meditasyon") and Vector2(velocity.x, velocity.z).length() < 0.3 and _attack.is_empty():
+		regen += 2.0
+	if _wind_t > 0.0:
+		_wind_t -= delta
+		regen += 4.0
+	if regen > 0.0 and health < max_health:
+		_regen_acc += regen * delta
+		if _regen_acc >= 1.0:
+			heal(floorf(_regen_acc))
+			_regen_acc -= floorf(_regen_acc)
+
+
+## Ağaçtan gelen hasar azaltmaları; -1 dönerse saldırıdan kaçıldı.
+func _perk_damage_taken(amount: float) -> float:
+	if has_perk("kacinma") and randf() < 0.08:
+		FX.float_text(get_parent(), global_position, "kaçtın", Color(0.8, 0.95, 1.0))
+		return -1.0
+	if has_perk("kalin_deri"):
+		amount *= 0.95
+	if has_perk("kaya"):
+		amount *= 0.9
+	if has_perk("yilmaz") and health < max_health * 0.35:
+		amount *= 0.8
+	if _solace_timer > 0.0:
+		amount *= 0.75
+	if _scale_timer > 0.0:
+		amount *= 0.85
+	return amount
 
 
 ## Tüm oyuncu hasarı buradan geçer: seviye çarpanı, kritik vuruş ve hasar sayısı.
@@ -580,14 +722,55 @@ func deal_damage(enemy: Node, amount: float, dir: Vector3, knock := 1.0, mult :=
 	var dmg := amount * damage_mult() * mult
 	if from_skill and enemy.get("is_spirit"):
 		dmg *= 1.0 + SPIRIT_LIGHT_BONUS
-	if has_virtue("adalet", 2) and enemy.has_method("hp_ratio") and enemy.hp_ratio() < 0.3:
+	if from_skill and has_perk("akis"):
+		dmg *= 1.15
+	var boss: bool = enemy.get("is_boss") == true
+	if has_perk("ceza") and enemy.has_method("hp_ratio") and enemy.hp_ratio() < 0.3:
 		dmg *= 1.2
+	if has_perk("kefaret") and boss:
+		dmg *= 1.15
 	var crit := randf() < crit_chance()
 	if crit:
-		dmg *= AttackData.CRIT_MULT + (0.35 if has_virtue("adalet", 3) else 0.0)
-		if has_virtue("adalet", 1):
+		dmg *= AttackData.CRIT_MULT + (0.35 if has_perk("hukum") else 0.0) + (0.2 if has_perk("yikim") else 0.0)
+		if has_perk("hak"):
 			heal(2.0)
+		if has_perk("terazi"):
+			_scale_timer = 2.0
+	if has_perk("infaz") and not boss and enemy.has_method("hp_ratio") and enemy.hp_ratio() < 0.12 and enemy.get("hp") != null:
+		dmg = maxf(dmg, float(enemy.hp) + 1.0)
 	enemy.take_hit(dmg, dir * knock, crit)
+	if crit and has_perk("adalet_kilici") and not _in_justice:
+		_justice_burst(enemy.global_position, enemy)
+
+
+var _in_justice := false
+var _cd_reset := false  # Zincirleme: bu yeteneğin beklemesi başlamasın
+
+
+## Ağaçtan gelen küçük alan patlaması (Kutsal Işık, Işık İzi, Patlayan Kalkan, Bağışlama).
+func _nova(pos: Vector3, radius: float, damage: float, col: Color, knock := 1.0) -> void:
+	FX.ring(get_parent(), pos, col, radius, 0.3)
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if not is_instance_valid(e):
+			continue
+		var to: Vector3 = e.global_position - pos
+		to.y = 0
+		if to.length() <= radius + e.radius:
+			deal_damage(e, damage, to.normalized() if to.length() > 0.01 else facing, knock, 1.0, true)
+
+
+## Adaletin Kılıcı: kritik vuruşta hedefin çevresine küçük ışık patlaması.
+func _justice_burst(pos: Vector3, skip: Node) -> void:
+	_in_justice = true
+	FX.ring(get_parent(), pos, Color(1.0, 0.9, 0.4, 0.7), 2.0, 0.25)
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e == skip or not is_instance_valid(e):
+			continue
+		var to: Vector3 = e.global_position - pos
+		to.y = 0
+		if to.length() <= 2.0 + e.radius:
+			deal_damage(e, 12.0 / damage_mult(), to.normalized() if to.length() > 0.01 else facing, 0.5)
+	_in_justice = false
 
 
 # ---------------------------------------------------------------- Vuruşlar
@@ -663,9 +846,12 @@ func _update_attack(delta: float) -> void:
 ## Işık Adımı'ndan sonraki ilk saldırının ek hasarı (bir kez kullanılır).
 func _consume_step_bonus() -> float:
 	var m := 1.0
-	if has_virtue("sabir", 2) and _calm_t >= 1.2:
+	if has_perk("sukunet") and _calm_t >= 1.2:
 		m *= 1.3
 		FX.ring(get_parent(), global_position, Color(0.55, 0.75, 1.0, 0.6), 1.2, 0.2)
+	if has_perk("sebat") and _after_dash_t > 0.0:
+		m *= 1.25
+		_after_dash_t = 0.0
 	_calm_t = 0.0
 	if step_timer > 0.0:
 		step_timer = 0.0
@@ -696,6 +882,8 @@ func _deal_hit(a: Dictionary) -> void:
 			continue
 		var dir := to.normalized() if to.length() > 0.01 else facing
 		var mult := bonus
+		if a["kind"] == "heavy" and has_perk("agir_el"):
+			mult *= 1.2
 		# Yargıç arkadan vurursa ek hasar
 		if class_id == "ilahi_yargic" and enemy.has_method("is_behind") and enemy.is_behind(global_position):
 			mult *= a.get("backstab", AttackData.BACKSTAB)
@@ -750,6 +938,8 @@ func _fire_shot(a: Dictionary) -> void:
 	var n: int = s.get("spread", 1)
 	var spread := deg_to_rad(s.get("spread_deg", 0.0))
 	var bonus := _consume_step_bonus()
+	if a["kind"] == "heavy" and has_perk("agir_el"):
+		bonus *= 1.2
 	var sp: String = a.get("special", "")
 	for i in n:
 		var ang := 0.0 if n == 1 else lerpf(-spread, spread, float(i) / (n - 1))
@@ -1918,10 +2108,12 @@ func take_damage(amount: float, from_dir: Vector3) -> void:
 		dismount()
 	if aura_timer > 0.0:
 		amount *= 1.0 - _aura_reduction
-	if has_virtue("cesaret", 3) and health < max_health * 0.35:
-		amount *= 0.8
-	if _solace_timer > 0.0:
-		amount *= 0.75
+	amount = _perk_damage_taken(amount)
+	if amount < 0.0:
+		_invuln = 0.4
+		return
+	if has_perk("ofke"):
+		_rage_timer = 3.0
 	# Işık Kalkanı önce hasarı emer
 	if shield_timer > 0.0 and shield_hp > 0.0:
 		var absorbed: float = min(shield_hp, amount)
@@ -1930,11 +2122,23 @@ func take_damage(amount: float, from_dir: Vector3) -> void:
 		FX.ring(get_parent(), global_position, Color(0.6, 0.8, 1.0, 0.6), 1.4, 0.2)
 		if shield_hp <= 0.0:
 			shield_timer = 0.0
-	velocity += from_dir * 8.0
+			if has_perk("shield_nova"):
+				_nova(global_position, 3.0, 30.0, Color(0.6, 0.8, 1.0, 0.8))
+	if not has_perk("kaya"):
+		velocity += from_dir * 8.0
 	if amount <= 0.0:
 		_invuln = 0.3
 		return
+	if health - amount <= 0.0 and has_perk("olumsuz") and _undying_cd <= 0.0:
+		amount = health - 1.0
+		_undying_cd = 90.0
+		FX.float_text(get_parent(), global_position, "Ölümsüz!", Color(1.0, 0.5, 0.3))
+		FX.ring(get_parent(), global_position, Color(1.0, 0.5, 0.3, 0.8), 2.5, 0.5, true)
 	health = max(health - amount, 0.0)
+	if has_perk("ikinci_nefes") and _wind_cd <= 0.0 and health > 0.0 and health < max_health * 0.25:
+		_wind_cd = 60.0
+		_wind_t = 5.0
+		FX.ring(get_parent(), global_position, Color(0.5, 1.0, 0.6, 0.8), 2.0, 0.5, true)
 	_invuln = 0.8
 	health_changed.emit(health, max_health)
 	if camera and camera.has_method("shake"):
@@ -1950,6 +2154,8 @@ func take_damage(amount: float, from_dir: Vector3) -> void:
 
 
 func heal(amount: float) -> void:
+	if has_perk("aziz"):
+		amount *= 1.3
 	health = min(health + amount, max_health)
 	health_changed.emit(health, max_health)
 
@@ -1969,9 +2175,11 @@ func use_potion() -> void:
 		return
 	potions -= 1
 	_potion_cd = POTION_CD
-	heal(max_health * POTION_HEAL * (1.25 if has_virtue("merhamet", 1) else 1.0))
-	if has_virtue("merhamet", 2):
+	heal(max_health * POTION_HEAL * (1.25 if has_perk("sifaci_el") else 1.0))
+	if has_perk("teselli"):
 		_solace_timer = 4.0
+	if has_perk("bagislama"):
+		_nova(global_position, 3.0, 25.0, Color(0.5, 1.0, 0.6, 0.8), 2.0)
 	FX.ring(get_parent(), global_position, Color(1.0, 0.35, 0.4, 0.7), 1.4, 0.5, true)
 	inventory_changed.emit()
 
@@ -2077,7 +2285,7 @@ func save_state() -> Dictionary:
 		"skill_levels": skill_levels.duplicate(), "ash": ash, "shards": shards,
 		"potion_max": potion_max, "has_mount": has_mount, "weapon_level": weapon_level,
 		"weapon_id": weapon_id, "owned_weapons": owned_weapons.duplicate(),
-		"attrs": attrs.duplicate(), "virtues": virtues.duplicate(),
+		"attrs": attrs.duplicate(), "virtues": virtues.duplicate(true), "skill_mods": skill_mods.duplicate(true),
 	}
 
 
@@ -2112,12 +2320,46 @@ func load_state(d: Dictionary) -> void:
 		attrs[k] = clampi(int(sa.get(k, 0)), 0, TreeData.ATTR_MAX)
 	var sv: Dictionary = d.get("virtues", {})
 	for k in virtues:
-		virtues[k] = clampi(int(sv.get(k, 0)), 0, 3)
+		virtues[k] = []
+		var v = sv.get(k, [])
+		if v is Array:
+			# kademe sırasıyla geçerli düğümler
+			for t in mini(v.size(), TreeData.TIER_LEVEL.size()):
+				var ok := false
+				for n in TreeData.tier_nodes(k, t):
+					if n["id"] == str(v[t]):
+						ok = true
+				if not ok:
+					break
+				virtues[k].append(str(v[t]))
+		else:
+			# eski kayıt (düğüm sayısı): her kademede ilk seçenek
+			for t in clampi(int(v), 0, 3):
+				virtues[k].append(TreeData.tier_nodes(k, t)[0]["id"])
+	skill_mods.clear()
+	var sm: Dictionary = d.get("skill_mods", {})
+	for id in skill_order:
+		var arr = sm.get(id, [])
+		if not (arr is Array):
+			continue
+		var keep := []
+		for t in mini(arr.size(), 2):
+			if skill_levels[id] < SkillData.MOD_LEVELS[t]:
+				break
+			var ok := false
+			for o in SkillData.SKILL_MODS.get(id, [[], []])[t]:
+				if o["id"] == str(arr[t]):
+					ok = true
+			if not ok:
+				break
+			keep.append(str(arr[t]))
+		if not keep.is_empty():
+			skill_mods[id] = keep
 	if attr_points() < 0 or virtue_points() < 0:  # bozuk kayıt: puanları geri ver
 		for k in attrs:
 			attrs[k] = 0
 		for k in virtues:
-			virtues[k] = 0
+			virtues[k] = []
 	recalc_stats()
 	health = max_health
 	health_changed.emit(health, max_health)
@@ -2218,7 +2460,8 @@ func debug_level_up() -> void:
 # ---------------------------------------------------------------- Yetenekler
 
 func skill_stats(id: String) -> Dictionary:
-	return SkillData.SKILLS[id]["levels"][max(skill_levels[id], 1) - 1]
+	var base: Dictionary = SkillData.SKILLS[id]["levels"][max(skill_levels[id], 1) - 1]
+	return SkillData.apply_mods(id, base, skill_mods.get(id, []))
 
 
 ## HUD için etkin güçlendirmeler: [{icon, time}]
@@ -2245,6 +2488,18 @@ func _update_skills(delta: float) -> void:
 			dismount()
 			if _cast(id):
 				skill_cooldowns[id] = skill_stats(id)["cooldown"] * cooldown_mult()
+				if _cd_reset:
+					_cd_reset = false
+					skill_cooldowns[id] = 0.0
+				if has_perk("bilge") and randf() < 0.15:
+					skill_cooldowns[id] = 0.0
+					FX.float_text(get_parent(), global_position, "Bilge!", Color(0.8, 0.85, 1.0))
+				if has_perk("odak"):
+					heal(3.0)
+				if has_perk("zaman_bukumu"):
+					for other in skill_order:
+						if other != id:
+							skill_cooldowns[other] = max(skill_cooldowns[other] - 1.5, 0.0)
 	if Input.is_action_just_pressed("skill_level_up"):
 		debug_level_up()
 
@@ -2274,11 +2529,23 @@ func _cast(id: String) -> bool:
 			speed_timer = st["duration"]
 			_speed_light.visible = true
 			FX.ring(root, global_position, Color(1.0, 0.9, 0.5, 0.7), 1.8, 0.35)
+			if has_perk("speed_invuln"):
+				_invuln = max(_invuln, 1.0)
 		"divine_heal":
 			heal(st["heal"])
 			FX.ring(root, global_position, Color(0.4, 1.0, 0.5, 0.7), 1.5, 0.5, true)
+			if has_perk("heal_burst"):
+				_nova(global_position, 3.0, 20.0, Color(0.5, 1.0, 0.6, 0.8))
+			if has_perk("heal_ward"):
+				_solace_timer = 4.0
 		"light_burst":
 			_light_burst(st["damage"], st["radius"])
+			if has_perk("burst_double"):
+				var d2: float = st["damage"] * 0.5
+				var r2: float = st["radius"]
+				get_tree().create_timer(0.6).timeout.connect(func():
+					if is_instance_valid(self) and not _dead:
+						_light_burst(d2, r2))
 		"guardian_aura":
 			_aura_reduction = st["reduction"]
 			aura_timer = st["duration"]
@@ -2296,6 +2563,11 @@ func _cast(id: String) -> bool:
 			if motion.length() < 0.5:
 				motion = facing * st["distance"]
 			FX.blast(root, global_position + Vector3(0, 0.9, 0), Color(accent, 0.45), 0.9)
+			if has_perk("blink_burst"):
+				_nova(global_position, 2.5, 25.0, Color(accent, 0.8))
+			if has_perk("blink_haste"):
+				_speed_bonus = 0.25
+				speed_timer = 3.0
 			move_and_collide(motion)  # duvarın içine ışınlanmasın
 			snap_to_ground(2.0)
 			_invuln = max(_invuln, 0.25)
@@ -2311,7 +2583,8 @@ func _cast(id: String) -> bool:
 			if aim.length() > 0.5:
 				dir = aim.normalized()
 			facing = dir
-			_spawn_projectile(dir, st["damage"], {"speed": 15.0, "range": 14.0, "shape": "orb", "size": 0.4, "explode": st["radius"]}, 1.8, Color(1.0, 0.65, 0.25))
+			for ang in ([-0.3, 0.0, 0.3] if has_perk("fireball_triple") else [0.0]):
+				_spawn_projectile(dir.rotated(Vector3.UP, ang), st["damage"], {"speed": 15.0, "range": 14.0, "shape": "orb", "size": 0.4, "explode": st["radius"]}, 1.8, Color(1.0, 0.65, 0.25))
 			_cast_pose()
 		"sky_rain":
 			_spawn_area(_aim_point(12.0), st["radius"], st["dps"], st["duration"], "rain", Color(0.7, 0.85, 1.0))
@@ -2320,12 +2593,16 @@ func _cast(id: String) -> bool:
 		"wind_step":
 			var back := -facing
 			_start_dash(back, st["distance"] / 0.18, 0.18)
+			if has_perk("step_volley"):
+				for ang in [-0.25, 0.0, 0.25]:
+					_spawn_projectile(facing.rotated(Vector3.UP, ang), 15.0, {"speed": 34.0, "range": 18.0, "shape": "arrow"}, 0.8, Color(1.0, 0.95, 0.6))
 			if st["speed"] > 0.0:
 				_speed_bonus = st["speed"]
 				speed_timer = 2.0
 			FX.ring(root, global_position, Color(accent, 0.6), 1.5, 0.3)
 		"holy_arrow":
-			_spawn_projectile(facing, st["damage"], {"speed": 40.0, "range": 24.0, "shape": "arrow", "pierce": st["pierce"]}, 1.5, Color(1.0, 0.95, 0.6))
+			for ang in ([-0.2, 0.0, 0.2] if has_perk("arrow_multi") else [0.0]):
+				_spawn_projectile(facing.rotated(Vector3.UP, ang), st["damage"], {"speed": 40.0, "range": 24.0, "shape": "arrow", "pierce": st["pierce"]}, 1.5, Color(1.0, 0.95, 0.6))
 			_cast_pose()
 		"arrow_rain":
 			_spawn_area(_aim_point(14.0), st["radius"], st["dps"], st["duration"], "rain", accent)
@@ -2351,7 +2628,7 @@ func _cast(id: String) -> bool:
 				_visual.rotation.y = atan2(-facing.x, -facing.z)
 			_step_bonus = st["bonus"]
 			step_timer = 3.0
-			_invuln = max(_invuln, 0.3)
+			_invuln = max(_invuln, 1.0 if has_perk("step_invuln") else 0.3)
 			FX.ring(root, global_position, Color(accent, 0.7), 1.4, 0.3)
 		"judgment_mark":
 			var e := _enemy_near_aim(TARGET_RANGE)
@@ -2360,9 +2637,20 @@ func _cast(id: String) -> bool:
 				return false
 			e.apply_mark(st["amp"], st["duration"])
 			FX.bolt(root, e.global_position, Color(accent, 0.8), 0.12)
+			if has_perk("mark_spread"):
+				var near := []
+				for o in get_tree().get_nodes_in_group("enemies"):
+					if o != e and o.has_method("apply_mark") and o.global_position.distance_to(e.global_position) < 6.0:
+						near.append(o)
+				near.sort_custom(func(x, y): return x.global_position.distance_to(e.global_position) < y.global_position.distance_to(e.global_position))
+				for o in near.slice(0, 2):
+					o.apply_mark(st["amp"], st["duration"])
+					FX.bolt(root, o.global_position, Color(accent, 0.8), 0.12)
 		"blade_storm":
 			var a := _spawn_area(global_position, st["radius"], st["dps"], st["duration"], "storm", accent)
 			a.follow = self
+			if has_perk("storm_haste"):
+				_storm_t = st["duration"]
 		"final_verdict":
 			var e := _enemy_near_aim(8.0)
 			if e == null:
@@ -2374,6 +2662,8 @@ func _cast(id: String) -> bool:
 			if e.hp_ratio() <= st["threshold"] and not e.is_boss:
 				FX.float_text(root, e.global_position, "HÜKÜM", Color(0.9, 0.7, 1.0))
 				e.take_hit(e.hp + 1.0, dir.normalized() * 2.0, true)
+				if has_perk("verdict_reset"):
+					_cd_reset = true
 			else:
 				deal_damage(e, st["damage"], dir.normalized(), 1.5, 1.0, true)
 			if camera and camera.has_method("shake"):
