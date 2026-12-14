@@ -1,5 +1,5 @@
 extends RefCounted
-## Işık Okçusu yay adayları (taslak, kullanıcıyla seçilecek).
+## Işık Okçusu yaylarının 3D modelleri. Veriler scripts/weapon_data.gd (class "isik_okcusu").
 ## build(id) -> Node3D "Bow": orijin kirişin ortası, uzuvlar ±Y, yayın sırtı -Z yönünde (karakter_model'deki yay ile aynı düzen).
 ## Çocuklar: StrTop / StrBot (kiriş yarıları), Nocked (çentikteki ok). meta "half" = kirişin yarı boyu.
 
@@ -62,23 +62,9 @@ static func _string_and_arrow(bow: Node3D, half: float, glow: Color) -> void:
 	CM._add(arrow, head, CM._glow(glow, 1.6), Vector3(0, 0, -0.44), Vector3(-90, 0, 0))
 
 
-## Kirişi çeker (0..1). Kartlar ve ileride oyun için.
+## Kirişi çeker (0..1): character_model.gd set_bow_node_draw ile aynı.
 static func set_draw(bow: Node3D, amount: float) -> void:
-	var half: float = bow.get_meta("half", 0.345)
-	var z := 0.38 * amount
-	var top := bow.get_node("StrTop") as Node3D
-	var bot := bow.get_node("StrBot") as Node3D
-	var len := sqrt(half * half * 4.0 + z * z) / 2.0
-	top.position = Vector3(0, half / 2.0, z * 0.5)
-	top.rotation = Vector3(atan2(-z, half * 2.0), 0, 0)
-	bot.position = Vector3(0, -half / 2.0, z * 0.5)
-	bot.rotation = Vector3(atan2(z, half * 2.0), 0, 0)
-	top.scale.y = len / half
-	bot.scale.y = len / half
-	var arrow := bow.get_node("Nocked") as Node3D
-	arrow.visible = amount > 0.05
-	arrow.position = Vector3(0, 0, z - 0.4)
-
+	CM.set_bow_node_draw(bow, amount)
 
 static func _grip(bow: Node3D, z: float, col := Color("c9b08a")) -> void:
 	CM._add(bow, CM._box(0.065, 0.17, 0.075), CM._mat(col), Vector3(0, 0, z))
@@ -148,6 +134,7 @@ static func _starstring() -> Node3D:
 ## 5. Fenn'in Arbaleti: uzak diyarlardan gelen tatar yayı. Gövde ileri (-Z) uzanır, yay yatay.
 static func _crossbow() -> Node3D:
 	var bow := _new_bow(0.36)
+	bow.set_meta("crossbow", true)
 	# Kundak: okçu yayı dik tutar, bu yüzden arbalet gövdesi de Y boyunca ama ok ileri gider
 	CM._add(bow, CM._box(0.08, 0.1, 0.75), CM._mat(Color("7a5634")), Vector3(0, 0, -0.05))
 	CM._add(bow, CM._box(0.07, 0.22, 0.1), CM._mat(Color("5a3b22")), Vector3(0, -0.1, 0.25), Vector3(-20, 0, 0))

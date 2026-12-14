@@ -22,6 +22,7 @@ var from_skill := false
 var homing := 0.0
 var on_hit: Callable  # (enemy)
 var on_impact: Callable  # (konum) yalnızca patlayan mermilerde
+var spirit_mult := 1.0  # ruh düşmanlara hasar çarpanı (Fısıltı Yayı)
 
 var _travelled := 0.0
 var _hit := {}
@@ -75,7 +76,7 @@ func _physics_process(delta: float) -> void:
 			_explode()
 			return
 		if is_instance_valid(shooter):
-			shooter.deal_damage(enemy, damage, dir, knock, 1.0, from_skill)
+			shooter.deal_damage(enemy, damage, dir, knock, spirit_mult if enemy.get("is_spirit") else 1.0, from_skill)
 			if on_hit.is_valid():
 				on_hit.call(enemy)
 		if pierce <= 0:

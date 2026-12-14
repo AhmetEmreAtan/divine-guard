@@ -194,8 +194,8 @@ func _ready() -> void:
 	if WeaponData.has_weapons(class_id):
 		weapon_id = WeaponData.START[class_id]
 		owned_weapons = [weapon_id]
-		if class_id == "isik_buyucusu":
-			equip_weapon(weapon_id)  # asa modeldeki yerinden sağ ele geçer
+		if class_id in ["isik_buyucusu", "isik_okcusu"]:
+			equip_weapon(weapon_id)  # asa sağ ele geçer / yay seçilen modelle değişir
 
 	# Hız güçlendirmesi açıkken karakterin etrafında yanan ışık
 	_speed_light = OmniLight3D.new()
@@ -742,10 +742,24 @@ func _fire_shot(a: Dictionary) -> void:
 		p.from_skill = false
 		if sp in ["chain", "ember"]:
 			p.on_hit = _staff_hit.bind(a["dmg"] * bonus, sp)
+		elif sp in ["fire", "split", "bolt"]:
+			p.on_hit = _bow_hit.bind(a["dmg"] * bonus, sp, p)
+		if sp == "ghost":
+			p.spirit_mult = 1.5
 		if sp in ["pool", "ember"]:
 			p.on_impact = _staff_impact.bind(a["dmg"] * bonus, sp)
 	if camera and camera.has_method("shake") and a["kind"] == "heavy":
 		camera.shake(0.12)
+	if sp == "rain" and a["kind"] == "heavy":
+		_wing_rain(a["dmg"] * bonus)
+	if a.get("burst", 0) > 1:
+		# Arbalet sert atışı: kalan cıvatalar art arda
+		var rest := a.duplicate()
+		rest["burst"] = a["burst"] - 1
+		get_tree().create_timer(0.16).timeout.connect(func():
+			if is_instance_valid(self) and not _dead:
+				_set_bow_draw(0.0)
+				_fire_shot(rest))
 
 
 func _spawn_projectile(dir: Vector3, dmg: float, s: Dictionary, knock: float, col := Color(0, 0, 0, 0)) -> Node3D:
@@ -784,7 +798,7 @@ func _play_attack_anim(kind: String) -> void:
 		"isik_buyucusu":
 			_anim_mage(tw, kind, step, w, act)
 		"isik_okcusu":
-			_anim_archer(tw, kind, w, act)
+			_anim_archer(tw, kind, step, w, act)
 		"ilahi_yargic":
 			_anim_judge(tw, kind, step, w, act)
 		_:
@@ -856,6 +870,9 @@ func _apply_weapon(a: Dictionary) -> void:
 	if class_id == "isik_buyucusu":
 		_apply_staff(a, w)
 		return
+	if class_id == "isik_okcusu":
+		_apply_bow(a, w)
+		return
 	a["dmg"] *= w["dmg"]
 	for k in ["windup", "active", "recover"]:
 		a[k] /= w["speed"]
@@ -907,6 +924,87 @@ func _apply_staff(a: Dictionary, w: Dictionary) -> void:
 				a["recover"] += 1.5
 				a["move"] = 0.12
 	a["shot"] = shot
+
+
+## Okçu yayı: hasar, atış hızı, menzil ve yayın özel etkisi (scripts/weapon_data.gd).
+func _apply_bow(a: Dictionary, w: Dictionary) -> void:
+	var heavy: bool = a["kind"] == "heavy"
+	var third: bool = a.get("step", -1) == 2
+	a["dmg"] *= w["dmg"]
+	for k in ["windup", "active", "recover"]:
+		a[k] /= w["speed"]
+	var shot: Dictionary = a["shot"].duplicate()
+	shot["range"] = shot.get("range", 20.0) * w["reach"] / 20.0
+	a["style"] = w["style"]
+	a["special"] = w["special"]
+	match w["special"]:
+		"fan":
+			if third:
+				shot["spread"] = 5
+				shot["spread_deg"] = 26.0
+				a["dmg"] *= 0.75
+			shot["color"] = Color(0.8, 0.65, 1.0, 1.0)
+		"fire":
+			shot["color"] = Color(1.0, 0.6, 0.25, 1.0)
+		"split":
+			shot["color"] = Color(1.0, 0.95, 0.65, 1.0)
+		"bolt":
+			shot.erase("spread")
+			shot["speed"] = shot.get("speed", 30.0) * 1.15
+			a["knock"] *= 2.0
+			if heavy:
+				a["burst"] = 3
+				a["dmg"] *= 0.6
+				shot.erase("pierce")
+		"ghost":
+			shot["pierce"] = 99
+			shot["color"] = Color(0.7, 1.0, 0.92, 1.0)
+		"rain":
+			shot["color"] = Color(1.0, 0.9, 0.5, 1.0)
+	a["shot"] = shot
+
+
+## Ok isabeti: Güneş Boynuzu ateş patlaması, Yıldız Kirişi kıvılcımlara bölünür, arbalet sersemletir.
+func _bow_hit(enemy: Node, dmg: float, special: String, proj: Node3D) -> void:
+	if not is_instance_valid(enemy):
+		return
+	match special:
+		"fire":
+			if enemy.has_method("ignite"):
+				enemy.ignite(dmg * damage_mult() * 0.12, 3.0)
+			var at: Vector3 = enemy.global_position + Vector3(0, 0.8, 0)
+			FX.blast(get_parent(), at, Color(1.0, 0.55, 0.2, 0.6), 1.3)
+			for e in get_tree().get_nodes_in_group("enemies"):
+				if e == enemy:
+					continue
+				var to: Vector3 = e.global_position - enemy.global_position
+				to.y = 0
+				if to.length() <= 1.3 + e.radius:
+					deal_damage(e, dmg * 0.35, to.normalized() if to.length() > 0.01 else facing, 0.5)
+		"split":
+			var base: Vector3 = proj.dir if is_instance_valid(proj) else facing
+			for k in 3:
+				var d: Vector3 = base.rotated(Vector3.UP, deg_to_rad(-40.0 + 40.0 * k))
+				var p := _spawn_projectile(d, dmg * 0.35, {"speed": 18.0, "range": 5.0, "shape": "orb", "size": 0.12}, 0.3, Color(1.0, 0.95, 0.6, 1.0))
+				p.from_skill = false
+				p.position = enemy.global_position + Vector3(0, 0.9, 0) + d * 0.4
+				p.set("_hit", {enemy: true})
+		"bolt":
+			if enemy.has_method("stun"):
+				enemy.stun(0.6)
+
+
+## Aurel'in Kanatları sert atışı: farenin gösterdiği yere 2 sn ışık oku yağmuru.
+func _wing_rain(dmg: float) -> void:
+	var aim: Variant = _mouse_ground_point()
+	var pos: Vector3 = global_position + facing * 8.0
+	if aim != null:
+		var to: Vector3 = aim - global_position
+		to.y = 0
+		pos = global_position + to.limit_length(14.0)
+	get_tree().create_timer(0.35).timeout.connect(func():
+		if is_instance_valid(self):
+			_spawn_area(pos, 3.2, dmg * 0.9, 2.0, "rain", Color(1.0, 0.9, 0.5)))
 
 
 ## Asa mermisinin isabeti: Yıldız Değneği sıçrar, Kül Kökü yakar.
@@ -1024,6 +1122,19 @@ func equip_weapon(id: String) -> void:
 		_model.remove_child(staff)
 		staff.queue_free()
 	var w := WeaponData.build(id)
+	if class_id == "isik_okcusu":
+		# Yay sol elde: eski yayın yerine geçer (yay animasyonları ArmL/Bow'u kullanır)
+		var old := _arm_l.get_node_or_null("Bow")
+		var at := Vector3(-0.07, -0.48, 0.0)
+		if old:
+			at = old.position
+			_arm_l.remove_child(old)
+			old.queue_free()
+		w.position = at
+		_arm_l.add_child(w)
+		CharacterModel.set_bow_node_draw(w, 0.0)
+		inventory_changed.emit()
+		return
 	if class_id == "isik_buyucusu":
 		# Asa elde dik durur; kol kalkınca asa da öne eğilir
 		w.position = Vector3(0, -0.42, -0.04)
@@ -1382,8 +1493,25 @@ func _anim_eye(tw: Tween, kind: String, step: int, w: float, act: float) -> void
 		_pose(tw, Vector3(100, 0, 0), null, null, act, Tween.TRANS_EXPO, Tween.EASE_OUT)
 
 
-func _anim_archer(tw: Tween, kind: String, w: float, act: float) -> void:
-	# Sol kol yayı öne kaldırır (yay dikleşir), sağ kol kirişi geriye çeker, ok yaydan çıkar
+func _anim_archer(tw: Tween, kind: String, step: int, w: float, act: float) -> void:
+	match _attack.get("style", "bow"):
+		"fast":
+			return _anim_bow_fast(tw, kind, step, w, act)
+		"horn":
+			return _anim_bow_horn(tw, kind, step, w, act)
+		"star":
+			return _anim_bow_star(tw, kind, step, w, act)
+		"crossbow":
+			return _anim_crossbow(tw, kind, step, w, act)
+		"whisper":
+			return _anim_bow_whisper(tw, kind, step, w, act)
+		"wings":
+			return _anim_bow_wings(tw, kind, step, w, act)
+	_anim_bow_basic(tw, kind, w, act)
+
+
+## Yosun Yayı: sol kol yayı öne kaldırır (yay dikleşir), sağ kol kirişi geriye çeker, ok yaydan çıkar.
+func _anim_bow_basic(tw: Tween, kind: String, w: float, act: float) -> void:
 	var bow: Node3D = _model.get_node_or_null("ArmL/Bow")
 	var pull := Vector3(92, -55, 0) if kind == "heavy" else Vector3(90, -45, 0)
 	tw.tween_property(_arm_l, "rotation_degrees", Vector3(88, -8, 0), w * 0.45).set_ease(Tween.EASE_OUT)
@@ -1398,6 +1526,93 @@ func _anim_archer(tw: Tween, kind: String, w: float, act: float) -> void:
 	tw.tween_callback(_set_bow_draw.bind(0.0))
 	tw.tween_property(_arm_r, "rotation_degrees", Vector3(80, -70, 0), act)
 	tw.tween_callback(func(): _speed_light.visible = speed_timer > 0.0)
+
+
+## Ortak yay kaldırma + çekme. bow_rot: yayın son açısı (z ile yan yatırma), body: gövde pozu.
+func _bow_raise(tw: Tween, arm_l: Vector3, bow_rot: Vector3, pull: Vector3, body: Vector3, w: float, draw := 1.0) -> void:
+	var bow: Node3D = _model.get_node_or_null("ArmL/Bow")
+	tw.tween_property(_arm_l, "rotation_degrees", arm_l, w * 0.45).set_ease(Tween.EASE_OUT)
+	if bow:
+		tw.parallel().tween_property(bow, "rotation_degrees", bow_rot, w * 0.45).set_ease(Tween.EASE_OUT)
+		tw.parallel().tween_method(_set_bow_draw, 0.0, draw, w).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(_arm_r, "rotation_degrees", pull, w).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(_model, "rotation_degrees", body, w)
+
+
+## Kuzgun Kanadı: yarım çekişle seri atış; 3. atışta gövde yelpaze gibi süpürür.
+func _anim_bow_fast(tw: Tween, kind: String, step: int, w: float, act: float) -> void:
+	if kind == "light" and step == 2:
+		_bow_raise(tw, Vector3(88, 25, 0), Vector3(-90, 0, 0), Vector3(90, -20, 0), Vector3(0, 45, 0), w, 0.8)
+		tw.tween_callback(_set_bow_draw.bind(0.0))
+		tw.tween_property(_model, "rotation_degrees:y", -5.0, act * 2.0).set_trans(Tween.TRANS_SINE)
+		tw.parallel().tween_property(_arm_r, "rotation_degrees", Vector3(70, -75, 0), act)
+		return
+	var lean := -6.0 if step == 0 else 6.0
+	_bow_raise(tw, Vector3(85, -5, 0), Vector3(-90, 0, 12), Vector3(88, -35, 0), Vector3(4, 15 + lean, 0), w, 0.65 if kind == "light" else 1.0)
+	tw.tween_callback(_set_bow_draw.bind(0.0))
+	tw.tween_property(_arm_r, "rotation_degrees", Vector3(85, -60, 0), act)
+
+
+## Güneş Boynuzu: yay yana yatık, tam çekiş, bırakışta gövde geri sarsılır.
+func _anim_bow_horn(tw: Tween, kind: String, step: int, w: float, act: float) -> void:
+	var cant := -35.0 if kind == "light" and step != 2 else -10.0
+	_bow_raise(tw, Vector3(86, -6, 0), Vector3(-90, 0, cant), Vector3(92, -60, 0), Vector3(-6, 25, 0), w)
+	if kind == "heavy":
+		tw.parallel().tween_callback(func(): _speed_light.visible = true)
+	tw.tween_callback(_set_bow_draw.bind(0.0))
+	tw.tween_property(_model, "rotation_degrees:x", 8.0, act * 0.5)
+	tw.parallel().tween_property(_arm_r, "rotation_degrees", Vector3(95, -85, 0), act)
+	tw.tween_property(_model, "rotation_degrees:x", 0.0, act * 0.5)
+	tw.tween_callback(func(): _speed_light.visible = speed_timer > 0.0)
+
+
+## Yıldız Kirişi: yayı biraz yukarı kaldırıp çeker, bırakınca sağ el yıldız gibi yukarı açılır.
+func _anim_bow_star(tw: Tween, kind: String, step: int, w: float, act: float) -> void:
+	var up := 100.0 if kind == "heavy" or step == 2 else 92.0
+	_bow_raise(tw, Vector3(up, -8, 0), Vector3(-90, 0, 0), Vector3(up + 2.0, -50, 0), Vector3(-4, 20, 0), w)
+	tw.tween_callback(_set_bow_draw.bind(0.0))
+	tw.tween_property(_arm_r, "rotation_degrees", Vector3(150, -60, 20), act)
+
+
+## Fenn'in Arbaleti: iki elle omuzda, çekiş yok; atışta tepme. Sert atışta üç tepme.
+func _anim_crossbow(tw: Tween, kind: String, step: int, w: float, act: float) -> void:
+	var bow: Node3D = _model.get_node_or_null("ArmL/Bow")
+	tw.tween_property(_arm_l, "rotation_degrees", Vector3(86, -4, 0), w * 0.6).set_ease(Tween.EASE_OUT)
+	if bow:
+		tw.parallel().tween_property(bow, "rotation_degrees", Vector3(-90, 0, 0), w * 0.6)
+	tw.parallel().tween_property(_arm_r, "rotation_degrees", Vector3(80, -28, 0), w * 0.6)
+	tw.parallel().tween_property(_model, "rotation_degrees", Vector3(2, 8, 0), w * 0.6)
+	tw.tween_interval(w * 0.4)
+	var kicks := 3 if kind == "heavy" else 1
+	for i in kicks:
+		tw.tween_property(_model, "rotation_degrees:x", -9.0, 0.04)
+		tw.parallel().tween_property(_arm_l, "rotation_degrees", Vector3(100, -4, 0), 0.04)
+		tw.tween_property(_model, "rotation_degrees:x", 2.0, 0.12)
+		tw.parallel().tween_property(_arm_l, "rotation_degrees", Vector3(86, -4, 0), 0.12)
+
+
+## Fısıltı Yayı: uzun, sakin tam çekiş; öne eğilip nişan alır, bırakınca kol geniş açılır.
+func _anim_bow_whisper(tw: Tween, kind: String, step: int, w: float, act: float) -> void:
+	_bow_raise(tw, Vector3(90, -10, 0), Vector3(-90, 0, -5), Vector3(90, -70, 0), Vector3(8, 28, 0), w, 1.2 if kind == "heavy" else 1.0)
+	if kind == "heavy":
+		tw.parallel().tween_callback(func(): _speed_light.visible = true)
+	tw.tween_callback(_set_bow_draw.bind(0.0))
+	tw.tween_property(_arm_r, "rotation_degrees", Vector3(70, -110, 0), act * 1.5).set_trans(Tween.TRANS_SINE)
+	tw.tween_callback(func(): _speed_light.visible = speed_timer > 0.0)
+
+
+## Aurel'in Kanatları: kombo normal; sert atışta yay gökyüzüne doğrultulur (ok yağmuru).
+func _anim_bow_wings(tw: Tween, kind: String, step: int, w: float, act: float) -> void:
+	if kind == "heavy":
+		_bow_raise(tw, Vector3(150, -6, 0), Vector3(-90, 0, 0), Vector3(150, -40, 0), Vector3(-14, 15, 0), w)
+		tw.parallel().tween_callback(func(): _speed_light.visible = true)
+		tw.tween_callback(_set_bow_draw.bind(0.0))
+		tw.tween_property(_arm_r, "rotation_degrees", Vector3(120, -80, 0), act)
+		tw.tween_callback(func(): _speed_light.visible = speed_timer > 0.0)
+		return
+	_bow_raise(tw, Vector3(88, -8, 0), Vector3(-90, 0, 0), Vector3(90, -48, 0), Vector3(0, 20 if step != 1 else 10, 0), w)
+	tw.tween_callback(_set_bow_draw.bind(0.0))
+	tw.tween_property(_arm_r, "rotation_degrees", Vector3(85, -75, 0), act)
 
 
 func _set_bow_draw(amount: float) -> void:
