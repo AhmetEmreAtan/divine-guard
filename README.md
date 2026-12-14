@@ -12,6 +12,9 @@ Oynanabilir prototip: dört ilahi yol, izometrik kamera, Hades tarzı dövüş, 
 ## Menüler
 Oyun bir giriş ekranıyla açılır. Kayıt varsa **Devam et** (Enter) en üstte durur; **Yeni Oyun** kaydı siler. Sınıf seçme ekranında dört ilahi yolun hepsi oynanabilir: karta tıkla ya da A/D veya 1-4 ile seç, Enter veya Başla ile başla.
 
+## Giriş ekranı
+Arka planda gün batımında Ocak Köyü ve onu kayalıktan izleyen Alden: oyunun gerçek köy ve Kül Ovası modelleri kurulur (`scripts/ui/title_backdrop.gd`), kamera yavaşça süzülür ve fareyle hafif kayar; Ocak'tan kıvılcım, havada kül uçuşur. Kayıt varsa köy kayıttaki Ocak seviyesinde, Alden seçtiğin sınıfın kıyafetiyle görünür. Menü: Devam et, Yeni oyun, Kontroller, Ayarlar (ana ses, müzik sesi, tam ekran, kaydı sil; `user://settings.cfg`, `scripts/settings.gd`), masaüstünde Çıkış. Arma: `scripts/ui/title_emblem.gd`.
+
 ## Kontroller
 | Tuş | İş |
 |---|---|
