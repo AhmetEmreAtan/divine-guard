@@ -93,6 +93,10 @@ func _ready() -> void:
 	_show_title()
 	_fade_in()
 	Music.play("menu")
+	# Hikâye girişinden dönüldü: Aurel'in sunduğu yollardan birini seç
+	if GameState.intro_to_select:
+		GameState.intro_to_select = false
+		_show_select()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -105,7 +109,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			if _has_save:
 				_continue_game()
 			else:
-				_show_select()
+				_new_game()
 	elif _select_screen.visible:
 		if event.keycode == KEY_ESCAPE:
 			_show_title()
@@ -184,7 +188,7 @@ func _build_title_screen(save: Dictionary) -> void:
 			"Sv %d %s  ·  Ocak Sv %d" % [int(save.get("level", 1)), cname, int(save.get("hearth_level", 1))])
 		buttons.add_child(cont)
 		_has_save = true
-	buttons.add_child(_menu_button("Yeni oyun", _show_select, "Mevcut kayıt silinir" if _has_save else ""))
+	buttons.add_child(_menu_button("Yeni oyun", _new_game, "Mevcut kayıt silinir" if _has_save else ""))
 	buttons.add_child(_menu_button("Kontroller", func(): _open_panel(_controls_panel)))
 	buttons.add_child(_menu_button("Ayarlar", func(): _open_panel(_settings_panel)))
 	if not OS.has_feature("web"):
@@ -636,11 +640,17 @@ func _continue_game() -> void:
 	get_tree().change_scene_to_file("res://main.tscn")
 
 
+## Yeni oyun önce hikâye girişini (Önsöz) oynatır; giriş bitince sınıf seçimine dönülür.
+func _new_game() -> void:
+	get_tree().change_scene_to_file("res://intro.tscn")
+
+
 func _start_game() -> void:
 	if _selected == "" or not ClassData.CLASSES[_selected]["playable"]:
 		return
 	SaveGame.clear()
 	GameState.continue_save = false
+	GameState.village_intro = true
 	GameState.selected_class = _selected
 	get_tree().change_scene_to_file("res://main.tscn")
 

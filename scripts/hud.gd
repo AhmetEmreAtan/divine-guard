@@ -571,13 +571,13 @@ func toast(text: String) -> void:
 	_toast_t = 2.5
 
 
-func show_dialog(who: String, text: String) -> void:
+func show_dialog(who: String, text: String, hold := 7.0) -> void:
 	if text == "":
 		return
 	_dialog_name.text = who
 	_dialog_text.text = text
 	_dialog.visible = true
-	_dialog_t = 7.0
+	_dialog_t = hold
 
 
 func hide_dialog() -> void:
