@@ -97,6 +97,16 @@ const THEMES := {
 const FLOOD_Y := 0.4
 const FLOOD_SLOW := 0.8
 
+## Zindan zorluğu (kullanıcı istedi: daha zor). Düşmanlar açık dünyadakinden dayanıklı ve sert vurur,
+## gruplar kalabalık, her odada fazladan bir "seçkin" dalga (ilk dalganın tekrarı) gelir; boss daha
+## dayanıklıdır ve daha çok yardım çağırır. (T: çarpanlar)
+const HP_MULT := 1.5
+const DMG_MULT := 1.3
+const COUNT_MULT := 1.5
+const BOSS_HP_MULT := 1.5
+const BOSS_DMG_MULT := 1.25
+const BOSS_SUMMON_EXTRA := 2
+
 ## Hangi zindan kurulacak (dungeon_manager add_child'dan önce verir).
 var dungeon_id := "unutulmus_mahzen"
 var ROOMS: Array = []
@@ -162,7 +172,7 @@ func tick(main: Node) -> void:
 					_start_room(main, i)
 			"fight":
 				if get_tree().get_nodes_in_group("enemies").is_empty():
-					var waves: Array = ROOMS[i].get("waves", [])
+					var waves: Array = _waves(i)
 					if r["wave"] < waves.size():
 						_spawn_wave(main, i, waves[r["wave"]])
 						r["wave"] += 1
@@ -193,16 +203,30 @@ func _clear_room(main: Node, i: int) -> void:
 	main.save_now()
 
 
+## Odanın dalgaları + sonda seçkin dalga (ilk dalganın tekrarı).
+func _waves(i: int) -> Array:
+	var w: Array = ROOMS[i].get("waves", []).duplicate()
+	if not w.is_empty():
+		w.append(w[0])
+	return w
+
+
+func _buff(e: Node, hp_m: float, dmg_m: float) -> void:
+	e.max_hp *= hp_m
+	e.hp = e.max_hp
+	e.damage *= dmg_m
+
+
 func _spawn_wave(main: Node, i: int, wave: Dictionary) -> void:
 	var c: Vector2 = ROOMS[i]["c"]
 	var s: Vector2 = ROOMS[i]["size"]
 	for kind in wave:
-		for k in wave[kind]:
+		for k in ceili(wave[kind] * COUNT_MULT):
 			# Odanın kuzey yarısında, kenarlardan uzak, rastgele noktalar
 			var p := Vector3(c.x + randf_range(-s.x * 0.38, s.x * 0.38), 0, c.y - s.y * 0.1 - randf_range(0, s.y * 0.32))
 			var at := ORIGIN + p
 			FX.ring(main, at, Color(0.55, 1.0, 0.75, 0.7), 1.6, 0.45, true)
-			main._spawn_enemy(kind, at)
+			_buff(main._spawn_enemy(kind, at), HP_MULT, DMG_MULT)
 
 
 func _spawn_boss(main: Node, i: int) -> void:
@@ -217,6 +241,7 @@ func _spawn_boss(main: Node, i: int) -> void:
 	b.target = main.player
 	b.position = ORIGIN + Vector3(c.x, 0, c.y - 4.0)
 	main.add_child(b)
+	_buff(b, BOSS_HP_MULT, BOSS_DMG_MULT)
 	b.died.connect(func(pts, pos, _br): _on_boss_died(main, i, pts, pos))
 	b.summon.connect(func(pos, count): _on_boss_summon(main, i, pos, count))
 	_boss = b
@@ -231,11 +256,12 @@ func _on_boss_summon(main: Node, i: int, pos: Vector3, count: int) -> void:
 	var kinds: Array = bd["summons"]
 	var kind: String = kinds[mini(_rooms[i]["wave"], kinds.size() - 1)]
 	_rooms[i]["wave"] += 1
+	count += BOSS_SUMMON_EXTRA
 	for k in count:
 		var a := TAU * k / count
 		var p := pos + Vector3(cos(a), 0, sin(a)) * 3.5
 		FX.ring(main, p, Color(0.55, 1.0, 0.75, 0.8), 1.6, 0.45, true)
-		main._spawn_enemy(kind, p)
+		_buff(main._spawn_enemy(kind, p), HP_MULT, DMG_MULT)
 
 
 func _on_boss_died(main: Node, i: int, pts: int, pos: Vector3) -> void:
