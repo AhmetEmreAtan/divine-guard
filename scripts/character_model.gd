@@ -248,19 +248,24 @@ static func _add_weapon(root: Node3D, look: Dictionary, class_id: String) -> voi
 			_add(shield, _cyl(0.29, 0.07, 10), _mat(Color("8b5a2b")), Vector3.ZERO)
 			_add(shield, _cyl(0.08, 0.1, 8), _glow(acc, 1.2), Vector3(0, -0.03, 0))
 		"staff":
-			_add(root, _cyl(0.03, 1.9, 6), _mat(WOOD), Vector3(0.42, 0.95, -0.05))
+			# Oyunda player.equip_weapon bunu kaldırıp seçilen asayı sağ ele verir (scripts/mage_weapons.gd)
+			var staff := Node3D.new()
+			staff.name = "Staff"
+			staff.position = Vector3(0.42, 0, -0.05)
+			root.add_child(staff)
+			_add(staff, _cyl(0.03, 1.9, 6), _mat(WOOD), Vector3(0, 0.95, 0))
 			var crystal := SphereMesh.new()
 			crystal.radius = 0.11
 			crystal.height = 0.3
 			crystal.radial_segments = 4
 			crystal.rings = 2
-			_add(root, crystal, _glow(acc, 2.0), Vector3(0.42, 1.98, -0.05))
+			_add(staff, crystal, _glow(acc, 2.0), Vector3(0, 1.98, 0))
 			var cage := TorusMesh.new()
 			cage.inner_radius = 0.12
 			cage.outer_radius = 0.15
 			cage.rings = 10
 			cage.ring_segments = 4
-			_add(root, cage, _mat(Color("c8d0dc")), Vector3(0.42, 1.98, -0.05), Vector3(90, 0, 0))
+			_add(staff, cage, _mat(Color("c8d0dc")), Vector3(0, 1.98, 0), Vector3(90, 0, 0))
 		"bow":
 			# Yay sol elde: kol aşağıdayken yay kolun yanında dik durur; atışta kol öne kalkar,
 			# yay -90° döner ve dik olur. Kiriş iki parça + çentikteki ok (set_bow_draw ile çekilir).

@@ -269,7 +269,7 @@ func _open_chest(main: Node) -> void:
 	main.hud.toast("Sandıktan %d Kül özü çıktı" % reward)
 	# Silah ödülü: bu zindanın silahı (scripts/weapon_data.gd), ilk açılışta bir kez
 	var WD := preload("res://scripts/weapon_data.gd")
-	for wid in WD.ORDER:
+	for wid in WD.order_for(main.player.class_id):
 		var w: Dictionary = WD.WEAPONS[wid]
 		if w["source"] == "dungeon" and w["dungeon"] == dungeon_id and main.player.grant_weapon(wid):
 			FX.ring(main, at, Color(1.0, 0.95, 0.6, 1.0), 4.0, 0.9, true)

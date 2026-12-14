@@ -1,9 +1,11 @@
 extends RefCounted
-## Kutsal Savaşçı silahları: veriler, nasıl elde edildikleri ve 3D modelleri.
+## Sınıf silahları (Kutsal Savaşçı, Işık Büyücüsü): veriler, nasıl elde edildikleri ve 3D modelleri.
+## Büyücü asalarının modelleri scripts/mage_weapons.gd'de.
 ## build(id) -> Node3D: kabza orijinde, silah +Y yönüne uzanır (Şafak Dişi ile aynı düzen).
 ## Oyuncu mantığı player.gd (equip_weapon, owned_weapons), satın alma/kuşanma ui/weapon_panel.gd.
 
 const CM := preload("res://scripts/character_model.gd")
+const MW := preload("res://scripts/mage_weapons.gd")
 
 const GOLD := Color("ffc93c")
 const IRON := Color("7d7f86")
@@ -15,6 +17,8 @@ const LEATHER := Color("d9c9a0")
 ## dmg: hasar çarpanı, speed: vuruş hızı çarpanı (süreler buna bölünür), reach: menzil (m),
 ## arc: kombo/sert vuruş açısı (boşsa sınıfın değeri), shield: kalkan taşınır mı,
 ## style: vuruş animasyonu, special: özel etki (player.gd _weapon_special),
+## class: hangi sınıfın silahı (yoksa kutsal_savasci). Büyücüde reach = mermi menzili (m),
+## style asa animasyonu, special: pool / prism / homing / chain / ember / beam (player.gd _mage_*).
 ## source: start / shop (Mira, cost Kül özü) / dungeon (zindan sandığı) / story (köylü verir, Ocak seviyesinde)
 const WEAPONS := {
 	"safak_disi": {"name": "Şafak Dişi", "kind": "Kılıç", "dmg": 1.0, "speed": 1.0, "reach": 2.6, "shield": true,
@@ -44,13 +48,57 @@ const WEAPONS := {
 	"bram_tirpani": {"name": "Bram'ın Hasat Tırpanı", "kind": "İki elli tırpan", "dmg": 1.4, "speed": 0.8, "reach": 3.2, "shield": false,
 		"arc": [200.0, 300.0], "style": "scythe", "special": "reap", "source": "story", "giver": "bram", "hearth": 4,
 		"desc": "Bram'ın tarlasından, Aurel'in ışığıyla kutsanmış. Çok geniş biçer, sert vuruş düşmanları çeker."},
+	# ---- Işık Büyücüsü
+	"cirak_asasi": {"class": "isik_buyucusu", "name": "Çırak Asası", "kind": "Asa", "dmg": 1.0, "speed": 1.0, "reach": 14.0, "shield": false,
+		"style": "staff", "special": "", "source": "start",
+		"desc": "Elara'nın ilk derste verdiği asa. Dengeli ışık kıvılcımları."},
+	"fener_asasi": {"class": "isik_buyucusu", "name": "Elara'nın Fener Asası", "kind": "Asa", "dmg": 1.15, "speed": 0.95, "reach": 14.0, "shield": false,
+		"style": "lantern", "special": "pool", "source": "story", "giver": "elara", "hearth": 2,
+		"desc": "Küre patladığı yerde 3 sn ışık havuzu kalır: içindeyken can dolar, düşman yanar."},
+	"prizma_asasi": {"class": "isik_buyucusu", "name": "Prizma Asa", "kind": "Asa", "dmg": 0.9, "speed": 1.1, "reach": 15.0, "shield": false,
+		"style": "prism", "special": "prism", "source": "shop", "cost": 90,
+		"desc": "3. kombo ve sert atış ışığı üç ışına böler, yelpaze gibi saçılır."},
+	"kehanet_kuresi": {"class": "isik_buyucusu", "name": "Kehanet Küresi", "kind": "Tek el küre", "dmg": 0.75, "speed": 1.4, "reach": 12.0, "shield": false,
+		"style": "orb", "special": "homing", "source": "shop", "cost": 70,
+		"desc": "Avucunda süzülen küre. Çok hızlı, hedefe hafifçe dönen kıvılcımlar."},
+	"yildiz_degnegi": {"class": "isik_buyucusu", "name": "Yıldız Değneği", "kind": "Değnek", "dmg": 0.85, "speed": 1.2, "reach": 13.0, "shield": false,
+		"style": "wand", "special": "chain", "source": "shop", "cost": 110,
+		"desc": "Kısa değnek. Vurduğu ışık yakındaki 2 düşmana daha sıçrar."},
+	"kul_koku": {"class": "isik_buyucusu", "name": "Kül Kökü", "kind": "Asa", "dmg": 1.35, "speed": 0.85, "reach": 13.0, "shield": false,
+		"style": "root", "special": "ember", "source": "dungeon", "dungeon": "unutulmus_mahzen",
+		"desc": "Yanmış ağaç kökü, içinde köz. Küreler büyük patlar, yakar ve yerde ateş bırakır."},
+	"aurel_gozu": {"class": "isik_buyucusu", "name": "Aurel'in Gözü", "kind": "Efsanevi asa", "dmg": 1.6, "speed": 1.0, "reach": 16.0, "shield": false,
+		"style": "eye", "special": "beam", "source": "dungeon", "dungeon": "kovuk_agaci",
+		"desc": "Güneş halkasında süzülen kristal göz. Sert atış 1,5 sn süren, her şeyi delen ışık huzmesi."},
 }
 const ORDER := ["safak_disi", "safak_disi_arinmis", "muhafiz_gurzu", "kul_baltasi", "gunes_mizragi",
 	"elara_yemini", "bram_tirpani", "seren_cekici", "aurel_isini"]
+const MAGE_ORDER := ["cirak_asasi", "kehanet_kuresi", "prizma_asasi", "yildiz_degnegi", "fener_asasi", "kul_koku", "aurel_gozu"]
+## Her sınıfın başlangıç silahı (silahı olmayan sınıflar listede yok).
+const START := {"kutsal_savasci": "safak_disi", "isik_buyucusu": "cirak_asasi"}
+
+
+## Sınıfın silah listesi (panel sırası). Silahı olmayan sınıf için boş.
+static func order_for(class_id: String) -> Array:
+	match class_id:
+		"kutsal_savasci":
+			return ORDER
+		"isik_buyucusu":
+			return MAGE_ORDER
+	return []
+
+
+static func class_of(id: String) -> String:
+	return WEAPONS.get(id, {}).get("class", "kutsal_savasci")
+
+
+static func has_weapons(class_id: String) -> bool:
+	return START.has(class_id)
 
 ## Köylünün silahı verirken söylediği söz.
 const GIFT_LINES := {
 	"elara_yemini": "Bunu Seren'in yanında muhafız olduğum gün taşırdım. Artık benim değil, Ocak'ın. Al, Alden.",
+	"fener_asasi": "Varkas'ın çırağıyken bu fenerle gece çalışırdım. Işığı hiç sönmedi. Artık senin yolunu aydınlatsın.",
 	"bram_tirpani": "Tarlada ot biçerdim, sis geldi, tarla kalmadı. Elara kutsadı bunu. Sen daha iyi biçersin.",
 }
 
@@ -66,7 +114,7 @@ static func source_text(id: String) -> String:
 		"shop":
 			return "Demirci Mira'dan %d Kül özü" % w["cost"]
 		"dungeon":
-			return "Zindan ödülü: %s" % ("Unutulmuş Mahzen" if w["dungeon"] == "unutulmus_mahzen" else "Kovuk Ağacı")
+			return "Zindan ödülü: %s" % {"unutulmus_mahzen": "Unutulmuş Mahzen", "kovuk_agaci": "Kovuk Ağacı", "batik_kule": "Batık Çan Kulesi"}.get(w["dungeon"], "zindan")
 		"story":
 			return "%s verir (Ocak Sv %d)" % ["Rahibe Elara" if w["giver"] == "elara" else "Bram", w["hearth"]]
 	return "Başlangıç silahı"
@@ -81,6 +129,8 @@ static func build(id: String) -> Node3D:
 
 
 static func _build(id: String) -> Node3D:
+	if class_of(id) == "isik_buyucusu":
+		return MW.build(id)
 	match id:
 		"safak_disi":
 			return CM._dawn_tooth(GOLD)

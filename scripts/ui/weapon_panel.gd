@@ -1,5 +1,5 @@
 extends CanvasLayer
-## Silah paneli [I]: Kutsal Savaşçı'nın silahları. Sahip olunanı kuşan, Mira'nın yanındaysan Kül özüyle satın al.
+## Silah paneli [I]: oyuncunun sınıfının silahları (Kutsal Savaşçı, Işık Büyücüsü). Sahip olunanı kuşan, Mira'nın yanındaysan Kül özüyle satın al.
 ## Diğerleri zindan sandığından ya da köylülerden (hikâye) gelir. Açıkken oyun durur.
 
 const WeaponData := preload("res://scripts/weapon_data.gd")
@@ -31,9 +31,13 @@ var _ash: Label
 var _vp: SubViewport
 var _pivot: Node3D
 var _shown := ""
+var _order: Array = []
+var _mage := false
 
 
 func _ready() -> void:
+	_order = WeaponData.order_for(player.class_id) if player else WeaponData.ORDER
+	_mage = player != null and player.class_id == "isik_buyucusu"
 	layer = 55
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_root = Control.new()
@@ -68,7 +72,7 @@ func _ready() -> void:
 	_add(frame, _txt("W/S seç · E kuşan / satın al · I veya Esc kapat", 13, MUTED), Vector2(28, H - 34), Vector2(500, 20))
 
 	# Sol: silah listesi
-	for i in WeaponData.ORDER.size():
+	for i in _order.size():
 		var b := Button.new()
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.focus_mode = Control.FOCUS_NONE
@@ -125,7 +129,7 @@ func _ready() -> void:
 	_source.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_add(card, _source, Vector2(245, 76), Vector2(260, 40))
 	var y := 128.0
-	for st in [["dmg", "Hasar", 2.0], ["speed", "Hız", 1.3], ["reach", "Menzil", 4.0]]:
+	for st in [["dmg", "Hasar", 2.0], ["speed", "Hız", 1.5 if _mage else 1.3], ["reach", "Menzil", 18.0 if _mage else 4.0]]:
 		_add(card, _txt(st[1], 14, TEXT), Vector2(245, y), Vector2(70, 20))
 		var bar := ProgressBar.new()
 		bar.show_percentage = false
@@ -152,16 +156,16 @@ func _process(delta: float) -> void:
 		_pivot.rotation.y += delta * 0.9
 		return
 	if Input.is_action_just_pressed("weapons") and not get_tree().paused and player:
-		if player.class_id != "kutsal_savasci":
+		if _order.is_empty():
 			var m := player.get_parent()
 			if m and m.get("hud"):
-				m.hud.toast("Silahlar şimdilik Kutsal Savaşçı için")
+				m.hud.toast("Bu yolun silahları yakında")
 			return
 		_open()
 
 
 func _open() -> void:
-	_sel = maxi(WeaponData.ORDER.find(player.weapon_id), 0)
+	_sel = maxi(_order.find(player.weapon_id), 0)
 	_root.visible = true
 	get_tree().paused = true
 	_refresh()
@@ -205,7 +209,7 @@ func _state(id: String) -> String:
 func _refresh() -> void:
 	_ash.text = "Kül özü: %d%s" % [player.ash, "   ·   Mira'nın tezgâhındasın" if near_smith else ""]
 	for i in _rows.size():
-		var id: String = WeaponData.ORDER[i]
+		var id: String = _order[i]
 		var w := WeaponData.info(id)
 		var r: Dictionary = _rows[i]
 		var st := _state(id)
@@ -218,10 +222,10 @@ func _refresh() -> void:
 		var tag: String = {"equipped": "Kuşanıldı", "owned": "Sende", "shop": "%d Kül özü" % w.get("cost", 0)}.get(st, "Kilitli")
 		r["tag"].text = tag
 		r["tag"].add_theme_color_override("font_color", GREEN if st == "equipped" else (GOLD if st == "shop" else MUTED))
-	var id: String = WeaponData.ORDER[_sel]
+	var id: String = _order[_sel]
 	var w := WeaponData.info(id)
 	_name.text = w["name"]
-	_kind.text = w["kind"] + ("  ·  kalkansız" if not w["shield"] else "  ·  kalkanla")
+	_kind.text = w["kind"] if _mage else w["kind"] + ("  ·  kalkansız" if not w["shield"] else "  ·  kalkanla")
 	_source.text = WeaponData.source_text(id)
 	_desc.text = w["desc"]
 	for k in _bars:
@@ -251,15 +255,21 @@ func _refresh() -> void:
 			c.queue_free()
 		var m := WeaponData.build(id)
 		m.rotation_degrees.z = -20
-		var lens := {"gunes_mizragi": 1.75, "bram_tirpani": 1.5, "seren_cekici": 1.3, "aurel_isini": 1.45, "safak_disi_arinmis": 1.3, "elara_yemini": 1.15}
-		var L: float = lens.get(id, 1.05)
+		var lens := {"gunes_mizragi": 1.75, "bram_tirpani": 1.5, "seren_cekici": 1.3, "aurel_isini": 1.45, "safak_disi_arinmis": 1.3, "elara_yemini": 1.15,
+			"kehanet_kuresi": 0.55, "yildiz_degnegi": 0.6, "aurel_gozu": 2.25}
+		var L: float = lens.get(id, 2.05 if _mage else 1.05)
 		m.scale = Vector3.ONE * (1.35 / L)
-		m.position.y = 0.85 - 0.8
+		if _mage:
+			# Asanın ortası önizlemenin ortasına gelsin (asa tutamağın altına da uzanır)
+			var mid := 0.25 if id in ["kehanet_kuresi", "yildiz_degnegi"] else 0.2
+			m.position.y = 0.85 - mid * m.scale.y
+		else:
+			m.position.y = 0.85 - 0.8
 		_pivot.add_child(m)
 
 
 func _act() -> void:
-	var id: String = WeaponData.ORDER[_sel]
+	var id: String = _order[_sel]
 	match _state(id):
 		"owned":
 			player.equip_weapon(id)

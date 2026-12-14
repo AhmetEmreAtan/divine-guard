@@ -20,6 +20,7 @@ const FX := preload("res://scripts/fx.gd")
 const Projectile := preload("res://scripts/projectile.gd")
 const WeaponData := preload("res://scripts/weapon_data.gd")
 const AreaEffect := preload("res://scripts/area_effect.gd")
+const LightBeam := preload("res://scripts/light_beam.gd")
 const MountModel := preload("res://scripts/mount_model.gd")
 const TreeData := preload("res://scripts/tree_data.gd")
 const WMap := preload("res://scripts/world/world_map.gd")
@@ -72,7 +73,7 @@ var potion_max := 3
 var weapon_level := 0  # Mira'nın bilediği silah: her seviye +%10 hasar (T)
 const WEAPON_MAX := 5
 const WEAPON_BONUS := 0.10
-## Kutsal Savaşçı silahları (scripts/weapon_data.gd): kuşanılan ve sahip olunanlar
+## Sınıf silahları (scripts/weapon_data.gd): kuşanılan ve sahip olunanlar (sınıfın başlangıç silahıyla başlar)
 var weapon_id := "safak_disi"
 var owned_weapons: Array = ["safak_disi"]
 var potions := 3
@@ -190,6 +191,11 @@ func _ready() -> void:
 	_visual.add_child(_model)
 	_arm_r = _model.get_node("ArmR")
 	_arm_l = _model.get_node("ArmL")
+	if WeaponData.has_weapons(class_id):
+		weapon_id = WeaponData.START[class_id]
+		owned_weapons = [weapon_id]
+		if class_id == "isik_buyucusu":
+			equip_weapon(weapon_id)  # asa modeldeki yerinden sağ ele geçer
 
 	# Hız güçlendirmesi açıkken karakterin etrafında yanan ışık
 	_speed_light = OmniLight3D.new()
@@ -627,10 +633,14 @@ func _update_attack(delta: float) -> void:
 		return
 	_attack_t += delta
 	var a := _attack
+	if a.get("beam", false) and _attack_hit_done:
+		_aim_beam(delta)
 	if not _attack_hit_done and _attack_t >= a["windup"]:
 		_attack_hit_done = true
 		velocity += facing * a["lunge"]
-		if a.has("shot"):
+		if a.get("beam", false):
+			_start_beam(a)
+		elif a.has("shot"):
 			_fire_shot(a)
 		else:
 			_deal_hit(a)
@@ -725,14 +735,20 @@ func _fire_shot(a: Dictionary) -> void:
 	var n: int = s.get("spread", 1)
 	var spread := deg_to_rad(s.get("spread_deg", 0.0))
 	var bonus := _consume_step_bonus()
+	var sp: String = a.get("special", "")
 	for i in n:
 		var ang := 0.0 if n == 1 else lerpf(-spread, spread, float(i) / (n - 1))
-		_spawn_projectile(facing.rotated(Vector3.UP, ang), a["dmg"] * bonus, s, a["knock"])
+		var p := _spawn_projectile(facing.rotated(Vector3.UP, ang), a["dmg"] * bonus, s, a["knock"], s.get("color", Color(0, 0, 0, 0)))
+		p.from_skill = false
+		if sp in ["chain", "ember"]:
+			p.on_hit = _staff_hit.bind(a["dmg"] * bonus, sp)
+		if sp in ["pool", "ember"]:
+			p.on_impact = _staff_impact.bind(a["dmg"] * bonus, sp)
 	if camera and camera.has_method("shake") and a["kind"] == "heavy":
 		camera.shake(0.12)
 
 
-func _spawn_projectile(dir: Vector3, dmg: float, s: Dictionary, knock: float, col := Color(0, 0, 0, 0)) -> void:
+func _spawn_projectile(dir: Vector3, dmg: float, s: Dictionary, knock: float, col := Color(0, 0, 0, 0)) -> Node3D:
 	var p := Node3D.new()
 	p.set_script(Projectile)
 	p.shooter = self
@@ -747,8 +763,10 @@ func _spawn_projectile(dir: Vector3, dmg: float, s: Dictionary, knock: float, co
 	p.size = s.get("size", 0.22)
 	p.color = accent.lightened(0.35) if col.a == 0.0 else col
 	p.from_skill = col.a != 0.0  # yetenek mermileri kendi rengini verir, temel saldırılar vermez
+	p.homing = s.get("homing", 0.0)
 	p.position = _shot_origin(dir)
 	get_parent().add_child(p)
+	return p
 
 
 ## Kol ve gövde animasyonu. Kol ekleminde X+ kolu öne kaldırır, Y+ kolu sola (karakterin solu) çevirir.
@@ -828,13 +846,16 @@ func _anim_warrior(tw: Tween, kind: String, step: int, w: float, act: float) -> 
 			tw.tween_callback(func(): _speed_light.visible = speed_timer > 0.0)
 
 
-# ---------------------------------------------------------------- Silahlar (Kutsal Savaşçı)
+# ---------------------------------------------------------------- Silahlar (Kutsal Savaşçı, Işık Büyücüsü)
 
 ## Kuşanılan silahın hasar, hız, menzil ve açısını vuruşa uygular.
 func _apply_weapon(a: Dictionary) -> void:
-	if class_id != "kutsal_savasci":
+	if not WeaponData.has_weapons(class_id):
 		return
 	var w := WeaponData.info(weapon_id)
+	if class_id == "isik_buyucusu":
+		_apply_staff(a, w)
+		return
 	a["dmg"] *= w["dmg"]
 	for k in ["windup", "active", "recover"]:
 		a[k] /= w["speed"]
@@ -850,9 +871,137 @@ func owns_weapon(id: String) -> bool:
 	return owned_weapons.has(id)
 
 
+## Büyücü asası: hasar, atış hızı, menzil ve asanın özel etkisi (scripts/weapon_data.gd).
+func _apply_staff(a: Dictionary, w: Dictionary) -> void:
+	var heavy: bool = a["kind"] == "heavy"
+	var third: bool = a.get("step", -1) == 2
+	a["dmg"] *= w["dmg"]
+	for k in ["windup", "active", "recover"]:
+		a[k] /= w["speed"]
+	var shot: Dictionary = a["shot"].duplicate()
+	shot["range"] = shot.get("range", 14.0) * w["reach"] / 14.0
+	a["style"] = w["style"]
+	a["special"] = w["special"]
+	match w["special"]:
+		"prism":
+			if third or heavy:
+				shot["spread"] = 3
+				shot["spread_deg"] = 18.0 if heavy else 13.0
+				a["dmg"] *= 0.6
+				shot["color"] = Color(0.85, 0.95, 1.0, 1.0)
+		"homing":
+			shot["homing"] = 5.5
+			shot["size"] = shot.get("size", 0.2) * 0.8
+			shot["speed"] = shot.get("speed", 18.0) * 1.15
+		"chain":
+			shot["color"] = Color(1.0, 0.92, 0.5, 1.0)
+		"ember":
+			if shot.has("explode"):
+				shot["explode"] *= 1.4
+			shot["color"] = Color(1.0, 0.55, 0.22, 1.0)
+		"pool":
+			shot["color"] = Color(1.0, 0.88, 0.55, 1.0)
+		"beam":
+			if heavy:
+				a["beam"] = true
+				a["recover"] += 1.5
+				a["move"] = 0.12
+	a["shot"] = shot
+
+
+## Asa mermisinin isabeti: Yıldız Değneği sıçrar, Kül Kökü yakar.
+func _staff_hit(enemy: Node, dmg: float, special: String) -> void:
+	if not is_instance_valid(enemy):
+		return
+	match special:
+		"chain":
+			_chain_zap(enemy, dmg * 0.6, 2, [enemy])
+		"ember":
+			if enemy.has_method("ignite"):
+				enemy.ignite(dmg * damage_mult() * 0.15, 3.0)
+
+
+## Patlayan asa mermisi yere iner: Fener Asası ışık havuzu, Kül Kökü ateş.
+func _staff_impact(pos: Vector3, dmg: float, special: String) -> void:
+	match special:
+		"pool":
+			var a := _spawn_area(pos, 2.2, dmg * 0.5, 3.0, "pool", Color(1.0, 0.88, 0.5))
+			a.heal_ps = 4.0
+		"ember":
+			_spawn_area(pos, 1.8, dmg * 0.45, 2.5, "fire", Color(1.0, 0.5, 0.2))
+
+
+## Işığın bir düşmandan en yakın diğerine sıçraması (en fazla left kez).
+func _chain_zap(from: Node3D, dmg: float, left: int, done: Array) -> void:
+	var best: Node3D = null
+	var best_d := 5.5
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if done.has(e):
+			continue
+		var d: float = e.global_position.distance_to(from.global_position)
+		if d < best_d:
+			best_d = d
+			best = e
+	if best == null:
+		return
+	_zap_line(from.global_position + Vector3(0, 0.9, 0), best.global_position + Vector3(0, 0.9, 0))
+	var dir: Vector3 = best.global_position - from.global_position
+	dir.y = 0
+	deal_damage(best, dmg, dir.normalized() if dir.length() > 0.01 else facing, 0.4)
+	done.append(best)
+	if left > 1:
+		var next := best
+		get_tree().create_timer(0.08).timeout.connect(func():
+			if is_instance_valid(next):
+				_chain_zap(next, dmg, left - 1, done))
+
+
+func _zap_line(a: Vector3, b: Vector3) -> void:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.09, 0.09, a.distance_to(b))
+	mi.mesh = bm
+	var mat := FX.glow_material(Color(1.0, 0.95, 0.6, 0.95))
+	mi.material_override = mat
+	get_parent().add_child(mi)
+	mi.global_position = (a + b) / 2.0
+	if a.distance_to(b) > 0.01:
+		mi.look_at(b, Vector3.UP)
+	var tw := mi.create_tween()
+	tw.tween_property(mat, "albedo_color:a", 0.0, 0.22)
+	tw.tween_callback(mi.queue_free)
+
+
+## Aurel'in Gözü sert atışı: 1,5 sn ışık huzmesi.
+func _start_beam(a: Dictionary) -> void:
+	var b := Node3D.new()
+	b.set_script(LightBeam)
+	b.shooter = self
+	b.length = a["shot"].get("range", 16.0)
+	b.tick_dmg = a["dmg"] * _consume_step_bonus() * 0.22
+	b.duration = 1.5
+	get_parent().add_child(b)
+	if camera and camera.has_method("shake"):
+		camera.shake(0.2)
+
+
+## Huzme sürerken karakter fareye doğru yavaşça döner.
+func _aim_beam(delta: float) -> void:
+	var aim: Variant = _mouse_ground_point()
+	if aim == null:
+		return
+	var to: Vector3 = aim - global_position
+	to.y = 0
+	if to.length() < 0.3:
+		return
+	var ang := facing.signed_angle_to(to.normalized(), Vector3.UP)
+	facing = facing.rotated(Vector3.UP, clampf(ang, -2.2 * delta, 2.2 * delta)).normalized()
+	_visual.rotation.y = atan2(-facing.x, -facing.z)
+
+
 ## Silahı envantere ekler. Yeni ise true döner.
 func grant_weapon(id: String) -> bool:
-	if not WeaponData.WEAPONS.has(id) or owned_weapons.has(id):
+	if not WeaponData.WEAPONS.has(id) or WeaponData.class_of(id) != class_id or owned_weapons.has(id):
 		return false
 	owned_weapons.append(id)
 	inventory_changed.emit()
@@ -861,7 +1010,7 @@ func grant_weapon(id: String) -> bool:
 
 ## Elindeki silahı değiştirir (modeldeki silah ve kalkan da değişir).
 func equip_weapon(id: String) -> void:
-	if class_id != "kutsal_savasci" or not owned_weapons.has(id):
+	if WeaponData.class_of(id) != class_id or not owned_weapons.has(id):
 		return
 	weapon_id = id
 	if _arm_r == null:
@@ -870,9 +1019,17 @@ func equip_weapon(id: String) -> void:
 		if c.name in ["DawnTooth", "Weapon"]:
 			_arm_r.remove_child(c)
 			c.queue_free()
+	var staff := _model.get_node_or_null("Staff")
+	if staff:
+		_model.remove_child(staff)
+		staff.queue_free()
 	var w := WeaponData.build(id)
-	w.position = Vector3(0, -0.48, -0.02)
-	w.rotation_degrees = Vector3(-100, 0, 0)
+	if class_id == "isik_buyucusu":
+		# Asa elde dik durur; kol kalkınca asa da öne eğilir
+		w.position = Vector3(0, -0.42, -0.04)
+	else:
+		w.position = Vector3(0, -0.48, -0.02)
+		w.rotation_degrees = Vector3(-100, 0, 0)
 	_arm_r.add_child(w)
 	var sh := _model.get_node_or_null("Shield")
 	if sh:
@@ -1118,6 +1275,19 @@ func _anim_scythe(tw: Tween, kind: String, step: int, w: float, act: float) -> v
 
 
 func _anim_mage(tw: Tween, kind: String, step: int, w: float, act: float) -> void:
+	match _attack.get("style", "staff"):
+		"lantern":
+			return _anim_lantern(tw, kind, step, w, act)
+		"prism":
+			return _anim_prism(tw, kind, step, w, act)
+		"orb":
+			return _anim_orb(tw, kind, step, w, act)
+		"wand":
+			return _anim_wand(tw, kind, step, w, act)
+		"root":
+			return _anim_root(tw, kind, step, w, act)
+		"eye":
+			return _anim_eye(tw, kind, step, w, act)
 	if kind == "heavy" or step == 2:
 		# Asayı iki elle yukarı kaldırıp ileri savurma
 		tw.tween_property(_arm_r, "rotation_degrees", Vector3(160, 10, 0), w).set_ease(Tween.EASE_OUT)
@@ -1132,6 +1302,84 @@ func _anim_mage(tw: Tween, kind: String, step: int, w: float, act: float) -> voi
 		var arm := _arm_l if step == 1 else _arm_r
 		tw.tween_property(arm, "rotation_degrees", Vector3(60, 0, 0), w).set_ease(Tween.EASE_OUT)
 		tw.tween_property(arm, "rotation_degrees", Vector3(95, 0, 0), act)
+
+
+## Fener Asası: feneri yandan savurup ışığı fırlatır; büyük atışta iki elle tepeden savurur.
+func _anim_lantern(tw: Tween, kind: String, step: int, w: float, act: float) -> void:
+	if kind == "heavy" or step == 2:
+		_pose(tw, Vector3(175, -15, 0), Vector3(160, 15, 0), Vector3(10, 0, 0), w, Tween.TRANS_SINE)
+		tw.parallel().tween_callback(func(): _speed_light.visible = true)
+		_pose(tw, Vector3(70, 0, 0), Vector3(65, 10, 0), Vector3(-12, 0, 0), act, Tween.TRANS_BACK, Tween.EASE_IN)
+		tw.tween_callback(func(): _speed_light.visible = speed_timer > 0.0)
+	else:
+		var side := 1.0 if step == 0 else -1.0
+		_pose(tw, Vector3(70, 60 * side, 25 * side), null, Vector3(0, 25 * side, 0), w)
+		_pose(tw, Vector3(95, -45 * side, -15 * side), null, Vector3(-4, -20 * side, 0), act, Tween.TRANS_QUAD, Tween.EASE_IN)
+
+
+## Prizma Asa: asayı mızrak gibi öne dürter; üçlü ışında iki elle öne uzatıp gövdeyi büker.
+func _anim_prism(tw: Tween, kind: String, step: int, w: float, act: float) -> void:
+	if kind == "heavy" or step == 2:
+		_pose(tw, Vector3(40, 10, 0), Vector3(45, -10, 0), Vector3(6, 0, 0), w, Tween.TRANS_SINE)
+		_pose(tw, Vector3(98, 5, 0), Vector3(95, -15, 0), Vector3(-10, 0, 0), act, Tween.TRANS_EXPO, Tween.EASE_OUT)
+	else:
+		_pose(tw, Vector3(55, 0, 0), null, Vector3(4, 15 if step == 0 else -15, 0), w)
+		_pose(tw, Vector3(100, 0, 0), null, Vector3(-6, 0, 0), act, Tween.TRANS_EXPO, Tween.EASE_OUT)
+
+
+## Kehanet Küresi: tek elle hızlı itişler, iki el sırayla; büyük atışta iki el geriye çekilip birlikte iter.
+func _anim_orb(tw: Tween, kind: String, step: int, w: float, act: float) -> void:
+	if kind == "heavy" or step == 2:
+		_pose(tw, Vector3(25, -20, 0), Vector3(25, 20, 0), Vector3(8, 0, 0), w)
+		_pose(tw, Vector3(100, 15, 0), Vector3(100, -15, 0), Vector3(-8, 0, 0), act, Tween.TRANS_BACK, Tween.EASE_OUT)
+	else:
+		var arm := _arm_r if step == 0 else _arm_l
+		var sgn := 1.0 if step == 0 else -1.0
+		tw.tween_property(arm, "rotation_degrees", Vector3(45, 10 * sgn, 0), w).set_ease(Tween.EASE_OUT)
+		tw.parallel().tween_property(_model, "rotation_degrees:y", -12.0 * sgn, w)
+		tw.tween_property(arm, "rotation_degrees", Vector3(100, -5 * sgn, 0), act).set_trans(Tween.TRANS_EXPO)
+		tw.parallel().tween_property(_model, "rotation_degrees:y", 12.0 * sgn, act)
+
+
+## Yıldız Değneği: bilekten çapraz şaklatmalar; büyük atışta havada yıldız çizip işaret eder.
+func _anim_wand(tw: Tween, kind: String, step: int, w: float, act: float) -> void:
+	if kind == "heavy" or step == 2:
+		_pose(tw, Vector3(150, 40, 0), Vector3(20, 0, 0), null, w * 0.35)
+		_pose(tw, Vector3(120, -40, 0), null, null, w * 0.3)
+		_pose(tw, Vector3(160, 0, 0), null, null, w * 0.35)
+		_pose(tw, Vector3(92, 0, 0), null, Vector3(-6, 0, 0), act, Tween.TRANS_EXPO, Tween.EASE_IN)
+	else:
+		var sgn := 1.0 if step == 0 else -1.0
+		_pose(tw, Vector3(135, 35 * sgn, 0), null, Vector3(0, 10 * sgn, 0), w)
+		_pose(tw, Vector3(85, -25 * sgn, 0), null, Vector3(0, -10 * sgn, 0), act, Tween.TRANS_EXPO, Tween.EASE_IN)
+
+
+## Kül Kökü: asayı yandan savurur; büyük atışta havaya kaldırıp yere vurur.
+func _anim_root(tw: Tween, kind: String, step: int, w: float, act: float) -> void:
+	if kind == "heavy" or step == 2:
+		_pose(tw, Vector3(170, 0, 0), Vector3(160, 0, 0), Vector3(12, 0, 0), w, Tween.TRANS_SINE)
+		_pose(tw, Vector3(35, 0, 0), Vector3(40, 0, 0), Vector3(-14, 0, 0), act, Tween.TRANS_EXPO, Tween.EASE_IN)
+		tw.tween_callback(func(): FX.ring(get_parent(), global_position + facing * 0.8, Color(1.0, 0.55, 0.2, 0.8), 1.6, 0.3))
+	else:
+		var sgn := 1.0 if step == 0 else -1.0
+		_pose(tw, Vector3(110, 70 * sgn, 0), null, Vector3(0, 30 * sgn, 0), w)
+		_pose(tw, Vector3(90, -40 * sgn, 0), null, Vector3(-5, -20 * sgn, 0), act, Tween.TRANS_QUAD, Tween.EASE_IN)
+
+
+## Aurel'in Gözü: asayı öne doğrultur; huzmede iki elle başının üstünde tutar.
+func _anim_eye(tw: Tween, kind: String, step: int, w: float, act: float) -> void:
+	if kind == "heavy":
+		_pose(tw, Vector3(178, 0, 0), Vector3(170, 10, 0), Vector3(-8, 0, 0), w, Tween.TRANS_SINE)
+		tw.parallel().tween_callback(func(): _speed_light.visible = true)
+		_pose(tw, Vector3(110, 0, 0), Vector3(105, 10, 0), Vector3(-4, 0, 0), act)
+		tw.tween_interval(1.45)
+		tw.tween_callback(func(): _speed_light.visible = speed_timer > 0.0)
+	elif step == 2:
+		_pose(tw, Vector3(160, 0, 0), Vector3(30, 0, 0), Vector3(6, 0, 0), w)
+		_pose(tw, Vector3(95, 0, 0), null, Vector3(-8, 0, 0), act, Tween.TRANS_EXPO, Tween.EASE_IN)
+	else:
+		_pose(tw, Vector3(70, 20 if step == 0 else -20, 0), null, null, w)
+		_pose(tw, Vector3(100, 0, 0), null, null, act, Tween.TRANS_EXPO, Tween.EASE_OUT)
 
 
 func _anim_archer(tw: Tween, kind: String, w: float, act: float) -> void:
@@ -1433,11 +1681,15 @@ func load_state(d: Dictionary) -> void:
 	potions = potion_max
 	has_mount = bool(d.get("has_mount", false))
 	weapon_level = clampi(int(d.get("weapon_level", 0)), 0, WEAPON_MAX)
-	owned_weapons = ["safak_disi"]
-	for w in d.get("owned_weapons", []):
-		if WeaponData.WEAPONS.has(str(w)) and not owned_weapons.has(str(w)):
-			owned_weapons.append(str(w))
-	equip_weapon(str(d.get("weapon_id", "safak_disi")))
+	if WeaponData.has_weapons(class_id):
+		var start: String = WeaponData.START[class_id]
+		owned_weapons = [start]
+		for w in d.get("owned_weapons", []):
+			var wid := str(w)
+			if WeaponData.WEAPONS.has(wid) and WeaponData.class_of(wid) == class_id and not owned_weapons.has(wid):
+				owned_weapons.append(wid)
+		var eq := str(d.get("weapon_id", start))
+		equip_weapon(eq if owned_weapons.has(eq) else start)
 	var sa: Dictionary = d.get("attrs", {})
 	for k in attrs:
 		attrs[k] = clampi(int(sa.get(k, 0)), 0, TreeData.ATTR_MAX)
