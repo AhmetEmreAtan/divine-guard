@@ -130,6 +130,14 @@ const BACKOFF_REST := 2.6
 var _backoff := 0.0
 var _backoff_rest := 0.0
 var _hp_bar: MeshInstance3D
+## Biyomda yaşayan (gündüz de dolaşan) düşman: evinin çevresinde gezinir, oyuncu yaklaşınca ya da
+## vurulunca saldırır (sürüsünü de uyandırır); evinden çok uzaklaşırsa geri döner.
+var home := Vector3.INF
+var aggro := true
+const AGGRO_R := 11.0
+const LEASH_R := 34.0
+var _wander_to := Vector3.INF
+var _wander_t := 0.0
 ## Alt sınıf (swamp_enemy.gd gibi) kendi davranışını kancalarla ekler: true ise _custom_* çağrılır.
 var _custom := false
 ## Fenerci'nin ışığında: aldığı hasar %30 azalır.
@@ -486,12 +494,17 @@ func _physics_process(delta: float) -> void:
 	var dir := to.normalized() if dist > 0.01 else Vector3.FORWARD
 
 	var move := Vector3.ZERO
+	_check_leash(dist)
 	if is_boss:
 		_slam_cd -= delta
 	match _state:
 		State.CHASE:
 			_visual.rotation.y = atan2(-dir.x, -dir.z)
-			if kind in ["boss", "archpriest"] and _slam_cd <= 0.0 and dist < (4.6 if kind == "archpriest" else 7.0):
+			if not aggro and not _wake(dist):
+				move = _idle_move(delta)
+				if move.length() > 0.1:
+					_visual.rotation.y = atan2(-move.x, -move.z)
+			elif kind in ["boss", "archpriest"] and _slam_cd <= 0.0 and dist < (4.6 if kind == "archpriest" else 7.0):
 				_state = State.SLAM
 				_timer = SLAM_WINDUP
 				_slam_disc.visible = true
@@ -734,6 +747,8 @@ func _slam(dist: float, dir: Vector3) -> void:
 func take_hit(amount: float, from_dir: Vector3, crit := false) -> void:
 	if _state == State.DEAD:
 		return
+	if not aggro:
+		_wake(0.0)
 	if cloaked:
 		return  # görünmez ruh: vuruş içinden geçer
 	if mark_timer > 0.0:
@@ -871,6 +886,44 @@ func _flash() -> void:
 	_mat.albedo_color = Color.WHITE
 	var tw := create_tween()
 	tw.tween_property(_mat, "albedo_color", _base_color, 0.15)
+
+
+# ---------------------------------------------------------------- Biyom sakinleri (nöbet ve gezinme)
+
+## Oyuncu yakınsa uyanır ve yakındaki uyuyan sürü arkadaşlarını da uyandırır. true = uyandı.
+func _wake(dist: float) -> bool:
+	if dist >= AGGRO_R:
+		return false
+	aggro = true
+	FX.float_text(get_parent(), global_position + Vector3(0, 2.2, 0), "!", Color(1.0, 0.85, 0.3))
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e != self and not e.aggro and e.global_position.distance_to(global_position) < 9.0:
+			e.aggro = true
+	return true
+
+
+## Uyurken evinin çevresinde yavaşça gezinir.
+func _idle_move(delta: float) -> Vector3:
+	if home == Vector3.INF:
+		home = global_position
+	_wander_t -= delta
+	if _wander_t <= 0.0 or _wander_to == Vector3.INF:
+		_wander_t = randf_range(2.5, 5.0)
+		var a := randf() * TAU
+		_wander_to = home + Vector3(cos(a), 0, sin(a)) * randf_range(0.0, 5.0)
+	var to := _wander_to - global_position
+	to.y = 0
+	if to.length() < 0.4:
+		return Vector3.ZERO
+	var far := global_position.distance_to(home) > 7.0
+	return to.normalized() * speed * (0.7 if far else 0.3)
+
+
+## Kovalarken evinden çok uzaklaştıysa (ve oyuncu da uzaksa) vazgeçip eve döner.
+func _check_leash(dist: float) -> void:
+	if aggro and home != Vector3.INF and not is_boss and dist > 16.0 and global_position.distance_to(home) > LEASH_R:
+		aggro = false
+		_wander_to = home
 
 
 # ---------------------------------------------------------------- Alt sınıf kancaları
