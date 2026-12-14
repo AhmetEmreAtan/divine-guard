@@ -15,6 +15,7 @@ var _travelled := 0.0
 
 
 func _ready() -> void:
+	Sound.play_at("enemy_orb" if orb else "enemy_bow", position)
 	var mi := MeshInstance3D.new()
 	if orb:
 		var sm := SphereMesh.new()

@@ -386,7 +386,7 @@ func _build_panels() -> void:
 	_controls_panel.get_meta("body").add_child(note)
 
 	# Ayarlar
-	_settings_panel = _framed_panel("Ayarlar", Vector2(520, 370))
+	_settings_panel = _framed_panel("Ayarlar", Vector2(520, 420))
 	var body: VBoxContainer = _settings_panel.get_meta("body")
 	body.add_child(_volume_row("Ana ses", Settings.master_volume, func(v: float):
 		Settings.master_volume = v
@@ -398,6 +398,8 @@ func _build_panels() -> void:
 		Music.muted = v <= 0.0
 		Music._apply_volume()
 		Music._save_settings()))
+	body.add_child(_volume_row("Efektler", Sound.volume, func(v: float):
+		Sound.set_volume(v)))
 
 	var fs := CheckButton.new()
 	fs.text = "Tam ekran"
