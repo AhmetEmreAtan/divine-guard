@@ -91,6 +91,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _explode() -> void:
+	Sound.play_at("blast" if explode >= 1.5 else "hit", global_position, 0.0 if explode >= 1.5 else -3.0)
 	FX.blast(get_parent(), global_position, Color(color, 0.55), explode)
 	if is_instance_valid(shooter):
 		for enemy in get_tree().get_nodes_in_group("enemies"):

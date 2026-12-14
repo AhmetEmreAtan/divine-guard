@@ -648,6 +648,9 @@ func _animate_walk(delta: float, move: Vector3) -> void:
 
 func _strike(dist: float, dir: Vector3) -> void:
 	_visual.scale = Vector3.ONE
+	# Menzilli olanların sesi mermiden gelir (enemy_arrow.gd)
+	if kind not in ["archer", "priest", "ghost_hunter", "mourner", "archpriest"]:
+		Sound.play_at("enemy_swing", global_position, 3.0 if (is_brute or is_boss) else 0.0, 0.75 if (is_brute or is_boss) else 1.0)
 	_mat.emission = Color.BLACK
 	_hide_warning()
 	if _custom and _custom_strike(dist, dir):
@@ -718,6 +721,7 @@ func _strike(dist: float, dir: Vector3) -> void:
 
 func _slam(dist: float, dir: Vector3) -> void:
 	_visual.scale = Vector3.ONE
+	Sound.play_at("slam", global_position)
 	_hide_warning()
 	_slam_disc.visible = false
 	_slam_cd = randf_range(5.0, 7.0)
@@ -933,6 +937,7 @@ func _update_hp_bar() -> void:
 
 func _die() -> void:
 	_state = State.DEAD
+	Sound.play_at("spirit_die" if is_spirit else "enemy_die", global_position, 3.0 if is_boss else 0.0, 0.7 if (is_boss or is_brute) else 1.0)
 	remove_from_group("enemies")
 	collision_layer = 0
 	collision_mask = 0

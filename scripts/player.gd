@@ -314,6 +314,7 @@ func _update_vertical(delta: float) -> void:
 		_coyote = 0.0
 		_vy = JUMP_VELOCITY
 		on_ground = false
+		Sound.play("jump")
 		FX.ring(get_parent(), global_position + Vector3(0, 0.05, 0), Color(1, 1, 1, 0.35), 0.9, 0.2)
 	var y := global_position.y
 	if _dash_timer > 0.0 and not on_ground:
@@ -324,6 +325,7 @@ func _update_vertical(delta: float) -> void:
 	var ground := ground_height(global_position, y + STEP_UP)
 	if ny <= ground:
 		if not on_ground and _vy < -12.0:
+			Sound.play("land")
 			FX.ring(get_parent(), Vector3(global_position.x, ground + 0.05, global_position.z), Color(0.8, 0.75, 0.65, 0.4), 1.2, 0.25)
 		ny = ground
 		_vy = 0.0
@@ -372,6 +374,7 @@ func _start_dash(dir: Vector3, spd: float, time: float) -> void:
 	_dash_speed = spd
 	_dash_timer = time
 	_invuln = max(_invuln, time + 0.05)
+	Sound.play("dash")
 
 
 ## Yürüme animasyonu: hıza göre bacak/kol salınımı ve adım zıplaması. Binekte ve atılırken durur.
@@ -586,6 +589,23 @@ func deal_damage(enemy: Node, amount: float, dir: Vector3, knock := 1.0, mult :=
 		if has_virtue("adalet", 1):
 			heal(2.0)
 	enemy.take_hit(dmg, dir * knock, crit)
+	_hit_sound(enemy, crit)
+
+
+## Vuruş sesi: kemik, ruh ya da etli; kritikte metal çınlaması, kalkanlıysa çan.
+func _hit_sound(enemy: Node, crit: bool) -> void:
+	var pos: Vector3 = enemy.global_position
+	if enemy.get("shield") != null and float(enemy.get("shield")) > 0.0:
+		Sound.play_at("shield", pos)
+	elif crit:
+		Sound.play_at("hit_crit", pos)
+	elif enemy.get("is_spirit"):
+		Sound.play_at("hit_spirit", pos)
+	elif str(enemy.get("kind")) in ["skeleton", "archer", "brute", "priest", "archpriest"]:
+		Sound.play_at("hit_bone", pos)
+		Sound.play_at("hit", pos, -6.0)
+	else:
+		Sound.play_at("hit", pos)
 
 
 # ---------------------------------------------------------------- Vuruşlar
@@ -673,6 +693,9 @@ func _consume_step_bonus() -> float:
 
 func _deal_hit(a: Dictionary) -> void:
 	var half_arc := deg_to_rad(a["arc"]) / 2.0
+	# Savurma sesi: ağır vuruş daha tok, hançerler (Yargıç) daha ince, kombo adımı perdeyi biraz değiştirir
+	var sw_pitch: float = (1.25 if class_id == "ilahi_yargic" else 1.0) * (1.0 + 0.06 * a.get("step", 0))
+	Sound.play("swing_heavy" if a["kind"] == "heavy" else "swing", 0.0, sw_pitch)
 	var hit_any := false
 	var bonus := _consume_step_bonus()
 	var hits: Array = []
@@ -732,6 +755,10 @@ func _exit_tree() -> void:
 
 func _fire_shot(a: Dictionary) -> void:
 	var s: Dictionary = a["shot"]
+	if class_id == "isik_okcusu":
+		Sound.play("bow", 2.0 if a["kind"] == "heavy" else 0.0, 0.85 if a["kind"] == "heavy" else 1.0)
+	else:
+		Sound.play("cast", 2.0 if a["kind"] == "heavy" else 0.0, 0.8 if a["kind"] == "heavy" else 1.0)
 	var n: int = s.get("spread", 1)
 	var spread := deg_to_rad(s.get("spread_deg", 0.0))
 	var bonus := _consume_step_bonus()
@@ -1055,6 +1082,7 @@ func _chain_zap(from: Node3D, dmg: float, left: int, done: Array) -> void:
 
 
 func _zap_line(a: Vector3, b: Vector3) -> void:
+	Sound.play_at("zap", b)
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = Vector3(0.09, 0.09, a.distance_to(b))
@@ -1072,6 +1100,7 @@ func _zap_line(a: Vector3, b: Vector3) -> void:
 
 ## Aurel'in Gözü sert atışı: 1,5 sn ışık huzmesi.
 func _start_beam(a: Dictionary) -> void:
+	Sound.play("cast", 0.0, 0.7)
 	var b := Node3D.new()
 	b.set_script(LightBeam)
 	b.shooter = self
@@ -1726,6 +1755,7 @@ func take_damage(amount: float, from_dir: Vector3) -> void:
 		shield_hp -= absorbed
 		amount -= absorbed
 		FX.ring(get_parent(), global_position, Color(0.6, 0.8, 1.0, 0.6), 1.4, 0.2)
+		Sound.play("shield", -3.0, 1.3)
 		if shield_hp <= 0.0:
 			shield_timer = 0.0
 	velocity += from_dir * 8.0
@@ -1734,6 +1764,7 @@ func take_damage(amount: float, from_dir: Vector3) -> void:
 		return
 	health = max(health - amount, 0.0)
 	_invuln = 0.8
+	Sound.play("player_death" if health <= 0.0 else "hurt")
 	health_changed.emit(health, max_health)
 	if camera and camera.has_method("shake"):
 		camera.shake(0.3)
@@ -1755,6 +1786,7 @@ func heal(amount: float) -> void:
 # ---------------------------------------------------------------- Ganimet, iksir, yeniden doğma
 
 func add_loot(kind: String, amount: int) -> void:
+	Sound.play("pickup", 4.0 if kind == "shard" else 0.0, 0.8 if kind == "shard" else 1.0)
 	if kind == "shard":
 		shards += amount
 	else:
@@ -1767,6 +1799,7 @@ func use_potion() -> void:
 		return
 	potions -= 1
 	_potion_cd = POTION_CD
+	Sound.play("potion")
 	heal(max_health * POTION_HEAL * (1.25 if has_virtue("merhamet", 1) else 1.0))
 	if has_virtue("merhamet", 2):
 		_solace_timer = 4.0
@@ -1981,6 +2014,7 @@ func add_xp(amount: int) -> void:
 
 func _level_up() -> void:
 	level += 1
+	Sound.play("level_up")
 	recalc_stats()
 	health = max_health
 	health_changed.emit(health, max_health)
@@ -2042,6 +2076,7 @@ func _update_skills(delta: float) -> void:
 		if Input.is_action_just_pressed(SkillData.ACTIONS[i]) and skill_cooldowns[id] <= 0.0 and skill_levels[id] > 0:
 			dismount()
 			if _cast(id):
+				Sound.play("holy", 0.0, 1.0 + 0.08 * i)
 				skill_cooldowns[id] = skill_stats(id)["cooldown"] * cooldown_mult()
 	if Input.is_action_just_pressed("skill_level_up"):
 		debug_level_up()

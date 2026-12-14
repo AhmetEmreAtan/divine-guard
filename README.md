@@ -81,6 +81,11 @@ Altı parça var ve oyun duruma göre aralarında yumuşak geçiş yapar: **Kül
 
 Bütün müzik `tools/music/compose.py` ile sıfırdan sentezlendi (hazır örnek ya da başkasının eseri yok), bu yüzden telif ya da atıf gerekmez; oyunla aynı lisansla kullanılabilir. Değiştirmek için betikteki notaları düzenleyip `python3 tools/music/compose.py [parça]` çalıştır (numpy, scipy, ffmpeg gerekir); çıktı `audio/music/*.ogg`. Çalma ve geçişler `scripts/music.gd` (autoload `Music`), hangi parçanın çalacağı `scripts/music_director.gd`.
 
+## Efekt sesleri
+26 efekt sesi var: silah savurma (hafif / ağır, hançerde daha ince), isabet (etli, kemik, ruh, kritik vuruşta metal çınlaması, kalkana çarpma), yay, büyü, patlama, zincir şimşek, atılma, zıplama, yere iniş, yaralanma, ölüm, iksir, yetenek, seviye atlama, ganimet toplama, düşman savurması / oku / küresi, iri düşman ve boss yere vuruşu, düşman ölümü (ruhlar ayrı). Düşman sesleri oyuncudan uzaklaştıkça kısılır. Ses düzeyi Ayarlar'daki **Efektler** kaydırıcısında.
+
+Hepsi `tools/music/sfx.py` ile sıfırdan sentezlendi (telif/atıf gerekmez); değiştirmek için `python3 tools/music/sfx.py [ses]`, çıktı `audio/sfx/*.wav`. Çalma `scripts/sound.gd` (autoload `Sound`: `Sound.play("hit")`, `Sound.play_at("enemy_die", konum)`).
+
 ## Dosyalar
 - `menu.tscn`, `scripts/menu.gd`: giriş ve sınıf seçme ekranı (açılış sahnesi)
 - `scripts/main.gd`: dalgalar, ganimet, Ocak etkileşimi, köylüler, ölüm/uyanma, kayıt

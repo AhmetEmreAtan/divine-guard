@@ -75,6 +75,7 @@ func _ready() -> void:
 	add_child(player)
 	player.global_position = world.spawn_point()
 	world.set_tracked(player)
+	Sound.listener = player
 	player.health_changed.connect(_on_player_health_changed)
 	player.died.connect(_on_player_died)
 	player.xp_changed.connect(func(x, n, l): hud.set_xp(x, n, l))
