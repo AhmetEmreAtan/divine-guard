@@ -33,11 +33,13 @@ var _pivot: Node3D
 var _shown := ""
 var _order: Array = []
 var _mage := false
+var _ranged_max := 18.0
 
 
 func _ready() -> void:
 	_order = WeaponData.order_for(player.class_id) if player else WeaponData.ORDER
-	_mage = player != null and player.class_id == "isik_buyucusu"
+	_mage = player != null and player.class_id in ["isik_buyucusu", "isik_okcusu"]  # menzilli: kalkan yok, menzil metre
+	_ranged_max = 28.0 if player != null and player.class_id == "isik_okcusu" else 18.0
 	layer = 55
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_root = Control.new()
@@ -129,7 +131,7 @@ func _ready() -> void:
 	_source.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_add(card, _source, Vector2(245, 76), Vector2(260, 40))
 	var y := 128.0
-	for st in [["dmg", "Hasar", 2.0], ["speed", "Hız", 1.5 if _mage else 1.3], ["reach", "Menzil", 18.0 if _mage else 4.0]]:
+	for st in [["dmg", "Hasar", 2.0], ["speed", "Hız", 1.5 if _mage else 1.3], ["reach", "Menzil", _ranged_max if _mage else 4.0]]:
 		_add(card, _txt(st[1], 14, TEXT), Vector2(245, y), Vector2(70, 20))
 		var bar := ProgressBar.new()
 		bar.show_percentage = false
@@ -256,12 +258,16 @@ func _refresh() -> void:
 		var m := WeaponData.build(id)
 		m.rotation_degrees.z = -20
 		var lens := {"gunes_mizragi": 1.75, "bram_tirpani": 1.5, "seren_cekici": 1.3, "aurel_isini": 1.45, "safak_disi_arinmis": 1.3, "elara_yemini": 1.15,
-			"kehanet_kuresi": 0.55, "yildiz_degnegi": 0.6, "aurel_gozu": 2.25}
+			"kehanet_kuresi": 0.55, "yildiz_degnegi": 0.6, "aurel_gozu": 2.25,
+			"kuzgun_kanadi": 1.2, "fenn_arbaleti": 1.1, "fisilti_yayi": 1.75, "aurel_kanatlari": 1.6}
 		var L: float = lens.get(id, 2.05 if _mage else 1.05)
 		m.scale = Vector3.ONE * (1.35 / L)
 		if _mage:
 			# Asanın ortası önizlemenin ortasına gelsin (asa tutamağın altına da uzanır)
 			var mid := 0.25 if id in ["kehanet_kuresi", "yildiz_degnegi"] else 0.2
+			if WeaponData.class_of(id) == "isik_okcusu":
+				mid = 0.0
+				m.rotation_degrees = Vector3(0, 90, 0)  # yayı yandan göster
 			m.position.y = 0.85 - mid * m.scale.y
 		else:
 			m.position.y = 0.85 - 0.8

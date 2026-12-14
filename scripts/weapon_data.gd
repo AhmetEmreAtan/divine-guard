@@ -6,6 +6,7 @@ extends RefCounted
 
 const CM := preload("res://scripts/character_model.gd")
 const MW := preload("res://scripts/mage_weapons.gd")
+const AW := preload("res://scripts/archer_weapons.gd")
 
 const GOLD := Color("ffc93c")
 const IRON := Color("7d7f86")
@@ -67,6 +68,28 @@ const WEAPONS := {
 	"kul_koku": {"class": "isik_buyucusu", "name": "Kül Kökü", "kind": "Asa", "dmg": 1.35, "speed": 0.85, "reach": 13.0, "shield": false,
 		"style": "root", "special": "ember", "source": "dungeon", "dungeon": "unutulmus_mahzen",
 		"desc": "Yanmış ağaç kökü, içinde köz. Küreler büyük patlar, yakar ve yerde ateş bırakır."},
+	# ---- Işık Okçusu (reach = ok menzili, m)
+	"yosun_yayi": {"class": "isik_okcusu", "name": "Yosun Yayı", "kind": "Yay", "dmg": 1.0, "speed": 1.0, "reach": 20.0, "shield": false,
+		"style": "bow", "special": "", "source": "start",
+		"desc": "Okçunun ilk yayı, sarmaşıkla sarılı. Dengeli."},
+	"kuzgun_kanadi": {"class": "isik_okcusu", "name": "Kuzgun Kanadı", "kind": "Kısa yay", "dmg": 0.8, "speed": 1.35, "reach": 16.0, "shield": false,
+		"style": "fast", "special": "fan", "source": "shop", "cost": 75,
+		"desc": "Hafif ve çok hızlı. 3. kombo 5 oklu yelpaze olur."},
+	"gunes_boynuzu": {"class": "isik_okcusu", "name": "Güneş Boynuzu", "kind": "Boynuz yay", "dmg": 1.2, "speed": 0.9, "reach": 20.0, "shield": false,
+		"style": "horn", "special": "fire", "source": "shop", "cost": 90,
+		"desc": "Oklar isabette küçük ateş patlaması yapar, düşman yanar."},
+	"yildiz_kirisi": {"class": "isik_okcusu", "name": "Yıldız Kirişi", "kind": "Yay", "dmg": 0.95, "speed": 1.1, "reach": 20.0, "shield": false,
+		"style": "star", "special": "split", "source": "shop", "cost": 110,
+		"desc": "İsabet eden ok 3 yıldız kıvılcımına bölünüp yakındakilere saçılır."},
+	"fenn_arbaleti": {"class": "isik_okcusu", "name": "Fenn'in Arbaleti", "kind": "Arbalet", "dmg": 1.5, "speed": 0.7, "reach": 22.0, "shield": false,
+		"style": "crossbow", "special": "bolt", "source": "story", "giver": "fenn", "hearth": 4,
+		"desc": "Ağır cıvata geri iter, sersemletir. Sert atış 3 cıvatayı art arda atar."},
+	"fisilti_yayi": {"class": "isik_okcusu", "name": "Fısıltı Yayı", "kind": "Uzun yay", "dmg": 1.3, "speed": 1.0, "reach": 26.0, "shield": false,
+		"style": "whisper", "special": "ghost", "source": "dungeon", "dungeon": "kovuk_agaci",
+		"desc": "Oklar her şeyi deler, ruhlara +%50 hasar. En uzun menzil."},
+	"aurel_kanatlari": {"class": "isik_okcusu", "name": "Aurel'in Kanatları", "kind": "Efsanevi yay", "dmg": 1.6, "speed": 1.05, "reach": 24.0, "shield": false,
+		"style": "wings", "special": "rain", "source": "dungeon", "dungeon": "batik_kule",
+		"desc": "Sert atış hedef bölgeye 2 sn ışık oku yağdırır."},
 	"aurel_gozu": {"class": "isik_buyucusu", "name": "Aurel'in Gözü", "kind": "Efsanevi asa", "dmg": 1.6, "speed": 1.0, "reach": 16.0, "shield": false,
 		"style": "eye", "special": "beam", "source": "dungeon", "dungeon": "kovuk_agaci",
 		"desc": "Güneş halkasında süzülen kristal göz. Sert atış 1,5 sn süren, her şeyi delen ışık huzmesi."},
@@ -75,7 +98,8 @@ const ORDER := ["safak_disi", "safak_disi_arinmis", "muhafiz_gurzu", "kul_baltas
 	"elara_yemini", "bram_tirpani", "seren_cekici", "aurel_isini"]
 const MAGE_ORDER := ["cirak_asasi", "kehanet_kuresi", "prizma_asasi", "yildiz_degnegi", "fener_asasi", "kul_koku", "aurel_gozu"]
 ## Her sınıfın başlangıç silahı (silahı olmayan sınıflar listede yok).
-const START := {"kutsal_savasci": "safak_disi", "isik_buyucusu": "cirak_asasi"}
+const ARCHER_ORDER := ["yosun_yayi", "kuzgun_kanadi", "gunes_boynuzu", "yildiz_kirisi", "fenn_arbaleti", "fisilti_yayi", "aurel_kanatlari"]
+const START := {"kutsal_savasci": "safak_disi", "isik_buyucusu": "cirak_asasi", "isik_okcusu": "yosun_yayi"}
 
 
 ## Sınıfın silah listesi (panel sırası). Silahı olmayan sınıf için boş.
@@ -85,6 +109,8 @@ static func order_for(class_id: String) -> Array:
 			return ORDER
 		"isik_buyucusu":
 			return MAGE_ORDER
+		"isik_okcusu":
+			return ARCHER_ORDER
 	return []
 
 
@@ -99,6 +125,7 @@ static func has_weapons(class_id: String) -> bool:
 const GIFT_LINES := {
 	"elara_yemini": "Bunu Seren'in yanında muhafız olduğum gün taşırdım. Artık benim değil, Ocak'ın. Al, Alden.",
 	"fener_asasi": "Varkas'ın çırağıyken bu fenerle gece çalışırdım. Işığı hiç sönmedi. Artık senin yolunu aydınlatsın.",
+	"fenn_arbaleti": "Bunu denizin öbür yakasından getirdim, satarım diye. Kimse alamadı. Sende dursun, sis dağılınca ödersin.",
 	"bram_tirpani": "Tarlada ot biçerdim, sis geldi, tarla kalmadı. Elara kutsadı bunu. Sen daha iyi biçersin.",
 }
 
@@ -116,7 +143,7 @@ static func source_text(id: String) -> String:
 		"dungeon":
 			return "Zindan ödülü: %s" % {"unutulmus_mahzen": "Unutulmuş Mahzen", "kovuk_agaci": "Kovuk Ağacı", "batik_kule": "Batık Çan Kulesi"}.get(w["dungeon"], "zindan")
 		"story":
-			return "%s verir (Ocak Sv %d)" % ["Rahibe Elara" if w["giver"] == "elara" else "Bram", w["hearth"]]
+			return "%s verir (Ocak Sv %d)" % [{"elara": "Rahibe Elara", "bram": "Bram", "fenn": "Tüccar Fenn"}.get(w["giver"], w["giver"]), w["hearth"]]
 	return "Başlangıç silahı"
 
 
@@ -124,13 +151,15 @@ static func source_text(id: String) -> String:
 
 static func build(id: String) -> Node3D:
 	var n := _build(id)
-	n.name = "Weapon"
+	n.name = "Bow" if class_of(id) == "isik_okcusu" else "Weapon"  # yay kodda ArmL/Bow olarak aranır
 	return n
 
 
 static func _build(id: String) -> Node3D:
 	if class_of(id) == "isik_buyucusu":
 		return MW.build(id)
+	if class_of(id) == "isik_okcusu":
+		return AW.build(id)
 	match id:
 		"safak_disi":
 			return CM._dawn_tooth(GOLD)

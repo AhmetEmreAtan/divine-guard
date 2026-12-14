@@ -150,22 +150,29 @@ static func animate_walk(model: Node3D, phase: float, amount: float, swing_arms 
 ## Okçunun yay kirişini çeker: amount 0 (gevşek) .. 1 (tam gerili). Çentikteki ok yalnızca çekerken görünür.
 static func set_bow_draw(model: Node3D, amount: float) -> void:
 	var bow := model.get_node_or_null("ArmL/Bow") as Node3D
-	if bow == null:
+	if bow:
+		set_bow_node_draw(bow, amount)
+
+
+## Yay düğümünün kirişini çeker (0..1). meta "half": kirişin yarı boyu (yaya göre değişir),
+## meta "crossbow": arbalette kiriş oynamaz, cıvata hep yuvasında görünür.
+static func set_bow_node_draw(bow: Node3D, amount: float) -> void:
+	if bow.get_meta("crossbow", false):
 		return
+	var half: float = bow.get_meta("half", 0.345)
 	var z := 0.38 * amount  # kiriş okçuya doğru (+Z) gelir
 	var top := bow.get_node("StrTop") as Node3D
 	var bot := bow.get_node("StrBot") as Node3D
-	var len := sqrt(0.69 * 0.69 + z * z)
-	top.position = Vector3(0, 0.345, z * 0.5)
-	top.rotation = Vector3(atan2(-z, 0.69), 0, 0)
-	bot.position = Vector3(0, -0.345, z * 0.5)
-	bot.rotation = Vector3(atan2(z, 0.69), 0, 0)
-	top.scale.y = len / 0.69
-	bot.scale.y = len / 0.69
+	var len := sqrt(half * half * 4.0 + z * z) / 2.0
+	top.position = Vector3(0, half / 2.0, z * 0.5)
+	top.rotation = Vector3(atan2(-z, half * 2.0), 0, 0)
+	bot.position = Vector3(0, -half / 2.0, z * 0.5)
+	bot.rotation = Vector3(atan2(z, half * 2.0), 0, 0)
+	top.scale.y = len / half
+	bot.scale.y = len / half
 	var arrow := bow.get_node("Nocked") as Node3D
 	arrow.visible = amount > 0.05
 	arrow.position = Vector3(0, 0, z - 0.4)
-
 
 static func _add_head(root: Node3D, look: Dictionary) -> void:
 	var head := Node3D.new()
