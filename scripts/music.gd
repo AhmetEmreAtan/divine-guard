@@ -2,7 +2,9 @@ extends Node
 ## Müzik yöneticisi (autoload "Music"). Parçalar audio/music/*.ogg: hepsi tools/music/compose.py ile
 ## sentezlendi, telifsiz. İki çalar arasında yumuşak geçiş yapar; ses ayarı user://settings.cfg'de saklanır.
 ## Tuşlar her ekranda çalışır: P müzik aç/kapa, - / + ses azalt/artır.
-## Web: tarayıcı sesi ancak ilk tıklama/tuştan sonra açar; Godot bunu kendisi bekler, çağrı yine yapılır.
+## Web: tarayıcı sesi ancak ilk tıklama/tuştan sonra açar. Godot 4.3 web "sample" çalmada çalışma anında
+## eklenen ses yolları (bus) hoparlöre bağlanmıyor; bu yüzden çalarlar Master'da, ses düzeyi çalar başına hesaplanır.
+## İlk girdiden sonra parça baştan başlatılır (bağlam askıdayken başlayan örnek bazı tarayıcılarda sessiz kalıyor).
 
 const TRACKS := {
 	"menu": "res://audio/music/menu.ogg",
@@ -30,17 +32,17 @@ var _toast: Label
 var _toast_t := 0.0
 ## Dövüşten çıkınca kaldığı yerden devam etsin diye keşif parçalarının konumu
 var _resume := {}
+## Her çaların geçiş düzeyi (0..1, lineer) ve parçası
+var _level := [0.0, 0.0]
+var _track_of := ["", ""]
+var _unlocked := false
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	if AudioServer.get_bus_index("Music") == -1:
-		AudioServer.add_bus()
-		AudioServer.set_bus_name(AudioServer.bus_count - 1, "Music")
-		AudioServer.set_bus_send(AudioServer.bus_count - 1, "Master")
+	_unlocked = not OS.has_feature("web")
 	for i in 2:
 		var p := AudioStreamPlayer.new()
-		p.bus = "Music"
 		p.volume_db = SILENT_DB
 		add_child(p)
 		_players.append(p)
@@ -59,35 +61,52 @@ func play(track: String, fade := 1.6) -> void:
 	_active = 1 - _active
 	var nw := _players[_active]
 	nw.stream = _stream(track)
-	nw.volume_db = SILENT_DB
+	_track_of[_active] = track
+	_set_level(_active, 0.0)
 	var from := 0.0
 	if _resume.has(track) and track not in ["combat", "boss"]:
 		from = _resume[track]
 	nw.play(from)
-	_fade(_active, TRACK_DB.get(track, 0.0), fade, false)
-	_fade(1 - _active, SILENT_DB, fade, true)
+	_fade(_active, 1.0, fade, false)
+	_fade(1 - _active, 0.0, fade, true)
 
 
 func stop(fade := 1.0) -> void:
 	current = ""
 	for i in 2:
-		_fade(i, SILENT_DB, fade, true)
+		_fade(i, 0.0, fade, true)
 
 
-func _fade(i: int, to_db: float, dur: float, stop_after: bool) -> void:
+## Web'de ilk tık/tuş: ses bağlamı yeni açıldı, çalan parçayı yeniden başlat
+func _unlock() -> void:
+	_unlocked = true
+	var p := _players[_active]
+	if current != "" and p.playing:
+		var pos := p.get_playback_position()
+		p.stop()
+		p.play(pos)
+		_set_level(_active, 0.0)
+		_fade(_active, 1.0, 0.8, false)
+
+
+func _fade(i: int, to: float, dur: float, stop_after: bool) -> void:
 	var p := _players[i]
 	if _tweens[i] != null and _tweens[i].is_valid():
 		_tweens[i].kill()
 	if not p.playing:
 		return
 	var tw := create_tween()
-	# lineer ses düzeyinde geçiş: dB'de geçiş kulağa ani gelir
-	var from_lin := db_to_linear(p.volume_db)
-	var to_lin := db_to_linear(to_db)
-	tw.tween_method(func(v: float): p.volume_db = linear_to_db(maxf(v, 0.0001)), from_lin, to_lin, dur)
+	tw.tween_method(func(v: float): _set_level(i, v), _level[i], to, dur)
 	if stop_after:
 		tw.tween_callback(p.stop)
 	_tweens[i] = tw
+
+
+## Çaların gerçek ses düzeyi = geçiş düzeyi x parça düzeyi x kullanıcı sesi (lineerde çarpım)
+func _set_level(i: int, v: float) -> void:
+	_level[i] = v
+	var g: float = 0.0 if muted else v * volume * volume * db_to_linear(TRACK_DB.get(_track_of[i], 0.0))
+	_players[i].volume_db = linear_to_db(g) if g > 0.0001 else SILENT_DB
 
 
 func _stream(track: String) -> AudioStream:
@@ -100,6 +119,11 @@ func _stream(track: String) -> AudioStream:
 
 
 # ------------------------------------------------------------ ayarlar
+
+func _input(event: InputEvent) -> void:
+	if not _unlocked and (event is InputEventKey or event is InputEventMouseButton) and event.is_pressed():
+		_unlock()
+
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or not event.pressed or event.echo:
@@ -134,9 +158,8 @@ func set_muted(m: bool) -> void:
 
 
 func _apply_volume() -> void:
-	var idx := AudioServer.get_bus_index("Music")
-	AudioServer.set_bus_mute(idx, muted)
-	AudioServer.set_bus_volume_db(idx, linear_to_db(maxf(volume, 0.0001)))
+	for i in 2:
+		_set_level(i, _level[i])
 
 
 func _load_settings() -> void:
