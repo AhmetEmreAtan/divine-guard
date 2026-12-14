@@ -49,7 +49,6 @@ var _tab := 0
 var _tab_pages: Array = []
 var _tab_btns: Array = []
 var _attr_rows := []
-var _virtue_cols := []
 var _reset_btn: Button
 var _reset_info: Label
 const TAB_NAMES := ["Nitelikler", "Yetenekler", "Erdemler"]
@@ -824,7 +823,7 @@ func _build_skill_panel(_root: Control) -> void:
 	_build_skills_page(_tab_pages[1])
 	_build_virtue_page(_tab_pages[2])
 
-	var hint := _txt("Tab  sekme      1-4  puan harca      Oyunda alttaki simgelerin üzerine gelince de açıklama çıkar", 13, UI_MUTED)
+	var hint := _txt("Tab  sekme      1-4  seç / harca      Enter  al      Oyunda simgelerin üzerine gelince de açıklama çıkar", 13, UI_MUTED)
 	_place(frame, hint, Vector2(x0, PANEL_H - 42), Vector2(600, 24))
 	_set_tab(0)
 
@@ -890,6 +889,7 @@ func _icon(parent: Control, kind: String, pos: Vector2, sz: float) -> Control:
 	ic.kind = kind
 	ic.accent = _accent
 	_place(parent, ic, pos, Vector2(sz, sz))
+	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return ic
 
 
@@ -901,90 +901,191 @@ func _build_attr_page(page: Control) -> void:
 		var id: String = TreeData.ATTR_ORDER[i]
 		var d: Dictionary = TreeData.ATTRS[id]
 		var card := _card(page, Vector2((i % 2) * (cw + gap), (i / 2) * (ch + gap)), Vector2(cw, ch))
-		var ic := _icon(card, d["icon"], Vector2(20, 20), 52)
-		_place(card, _txt(d["name"], 19, UI_TEXT), Vector2(86, 20), Vector2(200, 28))
-		_place(card, _txt(d["desc"], 13, UI_MUTED), Vector2(86, 58), Vector2(cw - 106, 40))
-		var val := _txt("0", 34, _accent, HORIZONTAL_ALIGNMENT_RIGHT)
-		_place(card, val, Vector2(cw - 120, 14), Vector2(100, 44))
+		var ic := _icon(card, d["icon"], Vector2(20, 18), 46)
+		_place(card, _txt(d["name"], 19, UI_TEXT), Vector2(80, 16), Vector2(200, 26))
+		_place(card, _txt(d["desc"], 13, UI_MUTED), Vector2(80, 42), Vector2(cw - 190, 20))
+		var val := _txt("0", 32, _accent, HORIZONTAL_ALIGNMENT_RIGHT)
+		_place(card, val, Vector2(cw - 120, 12), Vector2(100, 40))
+		var perks := []
+		for k in TreeData.ATTR_PERKS[id].size():
+			var pk: Dictionary = TreeData.ATTR_PERKS[id][k]
+			var y: float = 74 + k * 21
+			var at := _card(card, Vector2(20, y), Vector2(30, 18), Color(1, 1, 1, 0.06), 9)
+			var atl := _txt(str(pk["at"]), 11, UI_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+			_place(at, atl, Vector2.ZERO, Vector2(30, 18))
+			var pl := _txt("%s: %s" % [pk["name"], pk["desc"]], 12, UI_MUTED)
+			pl.clip_text = true
+			_place(card, pl, Vector2(58, y), Vector2(cw - 78, 18))
+			perks.append({"chip": at, "num": atl, "label": pl, "at": pk["at"]})
 		var bar := _bar(0, TreeData.ATTR_MAX, _accent, 6)
-		_place(card, bar, Vector2(20, ch - 96), Vector2(cw - 40, 6))
-		var eff := _txt("", 14, UI_TEXT)
-		_place(card, eff, Vector2(20, ch - 74), Vector2(cw - 100, 22))
-		var nxt := _txt("", 13, UI_MUTED)
-		_place(card, nxt, Vector2(20, ch - 50), Vector2(cw - 100, 22))
-		var btn := _plus_btn(card, Vector2(cw - 64, ch - 78), i + 1, _spend_attr.bind(id))
-		_attr_rows.append({"id": id, "val": val, "bar": bar, "eff": eff, "next": nxt, "btn": btn, "icon": ic})
+		_place(card, bar, Vector2(20, ch - 72), Vector2(cw - 96, 6))
+		var eff := _txt("", 13, UI_TEXT)
+		_place(card, eff, Vector2(20, ch - 58), Vector2(cw - 100, 20))
+		var nxt := _txt("", 12, UI_MUTED)
+		_place(card, nxt, Vector2(20, ch - 36), Vector2(cw - 100, 20))
+		var btn := _plus_btn(card, Vector2(cw - 64, ch - 74), i + 1, _spend_attr.bind(id))
+		_attr_rows.append({"id": id, "val": val, "bar": bar, "eff": eff, "next": nxt, "btn": btn, "icon": ic, "perks": perks})
+
+
+# ---- Yetenekler: solda liste, sağda seçili yeteneğin ayrıntısı ve uzmanlıkları
+var _skill_sel := 0
+var _sk_detail := {}
 
 
 func _build_skills_page(page: Control) -> void:
 	var order := SkillData.order_for(GameState.selected_class)
-	var gap := 12.0
+	var lw := 268.0
+	var gap := 10.0
 	var ch := (page.size.y - gap * 3) / 4
 	for i in order.size():
 		var id: String = order[i]
 		var d: Dictionary = SkillData.SKILLS[id]
-		var card := _card(page, Vector2(0, i * (ch + gap)), Vector2(page.size.x, ch))
-		var ic := _icon(card, d["icon"], Vector2(16, (ch - 56) / 2), 56)
-		_place(card, _txt(d["name"], 18, UI_TEXT), Vector2(88, 12), Vector2(260, 26))
-		var name_w: float = ThemeDB.fallback_font.get_string_size(d["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
-		var key := _card(card, Vector2(88 + 12 + name_w, 15), Vector2(46, 22), Color(1, 1, 1, 0.07), 6)
-		_place(key, _txt(SkillData.KEYS[i], 12, UI_MUTED, HORIZONTAL_ALIGNMENT_CENTER), Vector2.ZERO, Vector2(46, 22))
+		var b := Button.new()
+		b.focus_mode = Control.FOCUS_NONE
+		_place(page, b, Vector2(0, i * (ch + gap)), Vector2(lw, ch))
+		b.pressed.connect(_select_skill.bind(i))
+		var ic := _icon(b, d["icon"], Vector2(12, (ch - 48) / 2), 48)
+		var nm := _txt(d["name"], 16, UI_TEXT)
+		nm.clip_text = true
+		_place(b, nm, Vector2(70, 14), Vector2(lw - 120, 22))
+		var key := _txt(SkillData.KEYS[i], 12, UI_MUTED, HORIZONTAL_ALIGNMENT_RIGHT)
+		_place(b, key, Vector2(lw - 62, 15), Vector2(50, 20))
 		var pips := []
 		for k in SkillData.MAX_LEVEL:
 			var pip := Panel.new()
 			pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			_place(card, pip, Vector2(page.size.x - 250 + k * 26, 20), Vector2(20, 8))
+			_place(b, pip, Vector2(70 + k * 22, 44), Vector2(17, 7))
 			pips.append(pip)
-		var guide := _txt(SkillData.GUIDE.get(id, d["desc"]), 13, UI_TEXT)
-		guide.vertical_alignment = VERTICAL_ALIGNMENT_TOP
-		_place(card, guide, Vector2(88, 38), Vector2(page.size.x - 190, 36))
-		var cur := _txt("", 12, Color(_accent.lightened(0.3), 0.95))
-		_place(card, cur, Vector2(88, ch - 42), Vector2(page.size.x - 190, 18))
-		var nxt := _txt("", 12, UI_MUTED)
-		_place(card, nxt, Vector2(88, ch - 23), Vector2(page.size.x - 190, 18))
-		var btn := _plus_btn(card, Vector2(page.size.x - 64, (ch - 60) / 2), i + 1, _spend.bind(id))
-		_panel_rows.append({"id": id, "icon": ic, "pips": pips, "cur": cur, "next": nxt, "btn": btn, "unlock": SkillData.UNLOCK[i]})
+		var note := _txt("", 12, _accent)
+		_place(b, note, Vector2(70, 60), Vector2(lw - 80, 18))
+		_panel_rows.append({"id": id, "btn": b, "icon": ic, "pips": pips, "note": note, "unlock": SkillData.UNLOCK[i]})
+
+	var dx := lw + 16
+	var dw := page.size.x - dx
+	var det := _card(page, Vector2(dx, 0), Vector2(dw, page.size.y))
+	var title := _txt("", 20, UI_TEXT)
+	_place(det, title, Vector2(20, 14), Vector2(dw - 150, 28))
+	var lvl := _txt("", 13, _accent, HORIZONTAL_ALIGNMENT_RIGHT)
+	_place(det, lvl, Vector2(dw - 150, 18), Vector2(130, 22))
+	var guide := _txt("", 13, UI_TEXT)
+	guide.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	_place(det, guide, Vector2(20, 46), Vector2(dw - 40, 54))
+	var cur := _txt("", 12, Color(_accent.lightened(0.3), 0.95))
+	_place(det, cur, Vector2(20, 104), Vector2(dw - 140, 34))
+	var nxt := _txt("", 12, UI_MUTED)
+	_place(det, nxt, Vector2(20, 138), Vector2(dw - 140, 34))
+	var up := Button.new()
+	up.text = "Yükselt"
+	_style_btn(up, _accent, Color(0.08, 0.08, 0.1), 10, 15)
+	_place(det, up, Vector2(dw - 118, 112), Vector2(98, 40))
+	up.pressed.connect(func(): _spend(_panel_rows[_skill_sel]["id"]))
+	var sep := ColorRect.new()
+	sep.color = UI_LINE
+	_place(det, sep, Vector2(20, 180), Vector2(dw - 40, 1))
+	_place(det, _txt("UZMANLIKLAR  ·  her kademede ikisinden birini seç", 12, UI_MUTED), Vector2(20, 190), Vector2(dw - 40, 18))
+	var tiers := []
+	var ow := (dw - 40 - 10) / 2
+	for t in 2:
+		var y := 214 + t * 132
+		var tl := _txt("Sv %d" % SkillData.MOD_LEVELS[t], 13, UI_TEXT)
+		_place(det, tl, Vector2(20, y), Vector2(200, 20))
+		var opts := []
+		for o in 2:
+			var ob := Button.new()
+			ob.focus_mode = Control.FOCUS_NONE
+			_place(det, ob, Vector2(20 + o * (ow + 10), y + 24), Vector2(ow, 98))
+			ob.pressed.connect(_choose_mod.bind(t, o))
+			var on := _txt("", 15, UI_TEXT)
+			_place(ob, on, Vector2(12, 8), Vector2(ow - 24, 22))
+			var od := _txt("", 12, UI_MUTED)
+			od.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+			_place(ob, od, Vector2(12, 32), Vector2(ow - 24, 60))
+			opts.append({"btn": ob, "name": on, "desc": od})
+		tiers.append({"label": tl, "opts": opts})
+	_sk_detail = {"title": title, "lvl": lvl, "guide": guide, "cur": cur, "next": nxt, "up": up, "tiers": tiers}
+
+
+func _select_skill(i: int) -> void:
+	_skill_sel = i
+	_refresh_panel()
+
+
+func _choose_mod(tier: int, opt: int) -> void:
+	if player and player.choose_mod(_panel_rows[_skill_sel]["id"], tier, opt):
+		_refresh_panel()
+
+
+# ---- Erdemler: dallar satır, kademeler sütun; altta seçili düğümün ayrıntısı
+var _vnodes := []
+var _vrows := []
+var _vsel := {}
+var _vdet := {}
 
 
 func _build_virtue_page(page: Control) -> void:
-	var gap := 14.0
-	var cw := (page.size.x - gap * 3) / 4
+	var left := 118.0
+	var cols := TreeData.TIER_LEVEL.size()
+	var colw := (page.size.x - left) / cols
+	var nw := colw - 14
+	var rowh := 80.0
+	var top := 26.0
+	for t in cols:
+		var h := _txt("Sv %d" % TreeData.TIER_LEVEL[t], 12, UI_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+		_place(page, h, Vector2(left + t * colw, 0), Vector2(colw, 18))
 	for i in TreeData.VIRTUE_ORDER.size():
 		var b: String = TreeData.VIRTUE_ORDER[i]
 		var v: Dictionary = TreeData.VIRTUES[b]
 		var col: Color = v["color"]
-		var x := i * (cw + gap)
+		var cy := top + i * rowh + rowh / 2
 		var dot := Panel.new()
-		dot.add_theme_stylebox_override("panel", _flat(col, 6))
-		_place(page, dot, Vector2(x + 2, 10), Vector2(12, 12))
-		_place(page, _txt(v["name"], 18, UI_TEXT), Vector2(x + 22, 2), Vector2(cw - 70, 28))
-		var cnt := _txt("0/3", 14, UI_MUTED, HORIZONTAL_ALIGNMENT_RIGHT)
-		_place(page, cnt, Vector2(x + cw - 60, 4), Vector2(58, 24))
-		var nodes := []
-		var nh := 104.0
-		for r in 3:
-			var y := 42 + r * (nh + 22)
-			if r > 0:
-				var line := ColorRect.new()
-				line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-				_place(page, line, Vector2(x + cw / 2 - 1, y - 22), Vector2(2, 22))
-				nodes[r - 1]["line_after"] = line
-			var box := Panel.new()
-			box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			_place(page, box, Vector2(x, y), Vector2(cw, nh))
-			var n: Dictionary = v["nodes"][r]
-			var nl := _txt(n["name"], 15, UI_TEXT)
-			_place(box, nl, Vector2(14, 8), Vector2(cw - 70, 24))
-			var tag := _card(box, Vector2(cw - 54, 10), Vector2(42, 20), Color(1, 1, 1, 0.07), 10)
-			_place(tag, _txt("Sv %d" % TreeData.TIER_LEVEL[r], 11, UI_MUTED, HORIZONTAL_ALIGNMENT_CENTER), Vector2.ZERO, Vector2(42, 20))
-			var dl := _txt(n["desc"], 12, UI_MUTED)
-			dl.vertical_alignment = VERTICAL_ALIGNMENT_TOP
-			_place(box, dl, Vector2(14, 36), Vector2(cw - 26, nh - 42))
-			nodes.append({"box": box, "name": nl, "desc": dl})
-		var btn := Button.new()
-		_place(page, btn, Vector2(x, page.size.y - 46), Vector2(cw, 42))
-		btn.pressed.connect(_spend_virtue.bind(b))
-		_virtue_cols.append({"id": b, "nodes": nodes, "btn": btn, "key": i + 1, "count": cnt})
+		dot.add_theme_stylebox_override("panel", _flat(col, 5))
+		_place(page, dot, Vector2(0, cy - 13), Vector2(10, 10))
+		_place(page, _txt(v["name"], 16, UI_TEXT), Vector2(16, cy - 20), Vector2(left - 16, 22))
+		var cnt := _txt("", 12, UI_MUTED)
+		_place(page, cnt, Vector2(16, cy + 2), Vector2(left - 16, 18))
+		var lines := []
+		for t in cols - 1:
+			var ln := ColorRect.new()
+			ln.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_place(page, ln, Vector2(left + t * colw + 7 + nw, cy - 1), Vector2(colw - nw, 2))
+			lines.append(ln)
+		_vrows.append({"id": b, "count": cnt, "lines": lines})
+		for t in cols:
+			var nodes := TreeData.tier_nodes(b, t)
+			var nh := 34.0 if nodes.size() == 1 else 30.0
+			var total := nh * nodes.size() + 6.0 * (nodes.size() - 1)
+			for k in nodes.size():
+				var n: Dictionary = nodes[k]
+				var btn := Button.new()
+				btn.text = n["name"]
+				btn.clip_text = true
+				_place(page, btn, Vector2(left + t * colw + 7, cy - total / 2 + k * (nh + 6)), Vector2(nw, nh))
+				btn.pressed.connect(_select_virtue.bind(b, n["id"]))
+				btn.mouse_entered.connect(_select_virtue.bind(b, n["id"]))
+				_vnodes.append({"branch": b, "tier": t, "id": n["id"], "btn": btn, "choice": nodes.size() > 1})
+	var dy := top + 4 * rowh + 12
+	var det := _card(page, Vector2(0, dy), Vector2(page.size.x, page.size.y - dy))
+	var nm := _txt("", 18, UI_TEXT)
+	_place(det, nm, Vector2(20, 12), Vector2(page.size.x - 200, 26))
+	var meta := _txt("", 12, UI_MUTED)
+	_place(det, meta, Vector2(20, 38), Vector2(page.size.x - 200, 18))
+	var ds := _txt("", 14, UI_TEXT)
+	ds.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	_place(det, ds, Vector2(20, 62), Vector2(page.size.x - 200, 40))
+	var take := Button.new()
+	_place(det, take, Vector2(page.size.x - 170, 30), Vector2(150, 44))
+	take.pressed.connect(_take_virtue)
+	_vdet = {"name": nm, "meta": meta, "desc": ds, "btn": take}
+
+
+func _select_virtue(b: String, id: String) -> void:
+	_vsel = {"branch": b, "id": id}
+	_refresh_panel()
+
+
+func _take_virtue() -> void:
+	if player and not _vsel.is_empty() and player.spend_virtue(_vsel["branch"], _vsel["id"]):
+		_refresh_panel()
 
 
 func _set_tab(i: int) -> void:
@@ -1005,11 +1106,6 @@ func _spend(id: String) -> void:
 
 func _spend_attr(id: String) -> void:
 	if player and player.spend_attr(id):
-		_refresh_panel()
-
-
-func _spend_virtue(b: String) -> void:
-	if player and player.spend_virtue(b):
 		_refresh_panel()
 
 
@@ -1044,9 +1140,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			if _tab == 0 and i < _attr_rows.size():
 				_spend_attr(_attr_rows[i]["id"])
 			elif _tab == 1 and i < _panel_rows.size():
-				_spend(_panel_rows[i]["id"])
-			elif _tab == 2 and i < _virtue_cols.size():
-				_spend_virtue(_virtue_cols[i]["id"])
+				_select_skill(i)
+		elif k == KEY_ENTER or k == KEY_SPACE:
+			if _tab == 1:
+				_spend(_panel_rows[_skill_sel]["id"])
+			elif _tab == 2:
+				_take_virtue()
 		else:
 			return
 		get_viewport().set_input_as_handled()
@@ -1093,8 +1192,9 @@ func _refresh_panel() -> void:
 	if player == null:
 		return
 	var pts := [player.attr_points(), player.skill_points, player.virtue_points()]
+	var badge := [pts[0], pts[1] + player.pending_mods(), pts[2]]
 	for i in _tab_btns.size():
-		_tab_btns[i].text = TAB_NAMES[i] + ("  •%d" % pts[i] if pts[i] > 0 else "")
+		_tab_btns[i].text = TAB_NAMES[i] + ("  •%d" % badge[i] if badge[i] > 0 else "")
 	# Kenar çubuğu
 	_side_level.text = "Seviye %d" % player.level + ("   ·   %d / %d XP" % [_xp, _xp_need] if player.level < AttackData.MAX_CHAR_LEVEL else "   ·   en yüksek")
 	_side_xp.max_value = maxf(_xp_need, 1)
@@ -1118,63 +1218,200 @@ func _refresh_panel() -> void:
 		r["eff"].text = "Şu an: " + (_attr_effect(id, n) if n > 0 else "etkisi yok")
 		r["next"].text = "Her puan: " + _attr_effect(id, 1)
 		r["btn"].disabled = player.attr_points() <= 0 or n >= TreeData.ATTR_MAX
+		for pk in r["perks"]:
+			var on: bool = n >= pk["at"]
+			pk["label"].add_theme_color_override("font_color", UI_TEXT if on else UI_MUTED)
+			pk["num"].add_theme_color_override("font_color", Color(0.08, 0.08, 0.1) if on else UI_MUTED)
+			pk["chip"].add_theme_stylebox_override("panel", _flat(_accent if on else Color(1, 1, 1, 0.06), 9))
 
-	for r in _panel_rows:
-		var id: String = r["id"]
-		var lv: int = player.skill_levels[id]
-		var levels: Array = SkillData.SKILLS[id]["levels"]
-		r["icon"].locked = lv <= 0
-		r["icon"].queue_redraw()
-		for k in r["pips"].size():
-			r["pips"][k].add_theme_stylebox_override("panel", _flat(_accent if k < lv else Color(1, 1, 1, 0.1), 4))
-		if lv <= 0:
-			r["cur"].text = "Karakter seviyesi %d'de açılır" % r["unlock"]
-			r["next"].text = "Sv 1:  %s" % _fmt_stats(levels[0])
-			r["btn"].disabled = true
-		else:
-			r["cur"].text = "Şu an Sv %d:  %s" % [lv, _fmt_stats(levels[lv - 1])]
-			r["next"].text = ("Sv %d olunca:  %s" % [lv + 1, _fmt_stats(levels[lv])]) if lv < SkillData.MAX_LEVEL else "En yüksek seviyede"
-			r["btn"].disabled = player.skill_points <= 0 or lv >= SkillData.MAX_LEVEL
-
-	for c in _virtue_cols:
-		var b: String = c["id"]
-		var col: Color = TreeData.VIRTUES[b]["color"]
-		var taken: int = player.virtues[b]
-		var block: String = player.virtue_block(b)
-		c["count"].text = "%d/3" % taken
-		for r in 3:
-			var nd: Dictionary = c["nodes"][r]
-			if r < taken:
-				nd["box"].add_theme_stylebox_override("panel", _flat(Color(col, 0.16), 14, col, 2))
-				nd["box"].modulate = Color.WHITE
-				nd["desc"].add_theme_color_override("font_color", UI_TEXT)
-			elif r == taken and block == "":
-				nd["box"].add_theme_stylebox_override("panel", _flat(UI_CARD, 14, Color(1, 1, 1, 0.55), 1))
-				nd["box"].modulate = Color.WHITE
-				nd["desc"].add_theme_color_override("font_color", UI_MUTED)
-			else:
-				nd["box"].add_theme_stylebox_override("panel", _flat(UI_CARD, 14, UI_LINE, 1))
-				nd["box"].modulate = Color(1, 1, 1, 0.45)
-				nd["desc"].add_theme_color_override("font_color", UI_MUTED)
-			if nd.has("line_after"):
-				nd["line_after"].color = col if r < taken - 1 else Color(1, 1, 1, 0.12)
-		var btn: Button = c["btn"]
-		btn.disabled = block != ""
-		_style_btn(btn, col, Color(0.08, 0.08, 0.1), 12, 15)
-		if taken >= 3:
-			btn.text = "Tamamlandı"
-		elif block == "":
-			btn.text = "Al   [%d]" % c["key"]
-		elif block == "puan yok":
-			btn.text = "Erdem puanı yok"
-		else:
-			btn.text = "%s'de açılır" % block
+	_refresh_skills()
+	_refresh_virtues()
 
 	var cost: int = player.reset_cost()
 	_reset_btn.disabled = not player.near_hearth or player.ash < cost
 	_reset_info.text = ("%d Kül özü" % cost) + ("" if player.near_hearth else "  ·  yalnızca Ocak'ta")
 
 
+
+
+func _skill_card_style(b: Button, selected: bool) -> void:
+	var bg := UI_CARD.lightened(0.04) if selected else UI_CARD
+	var border := _accent if selected else UI_LINE
+	b.add_theme_stylebox_override("normal", _flat(bg, 14, border, 2 if selected else 1))
+	b.add_theme_stylebox_override("hover", _flat(bg.lightened(0.05), 14, border if selected else Color(1, 1, 1, 0.25), 2 if selected else 1))
+	b.add_theme_stylebox_override("pressed", _flat(bg, 14, border, 2))
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+
+
+func _opt_style(b: Button, state: String) -> void:
+	# state: chosen, open, closed (diğeri seçildi), locked
+	var bg := UI_CARD.lightened(0.03)
+	var border := UI_LINE
+	var bw := 1
+	match state:
+		"chosen":
+			bg = Color(_accent, 0.18)
+			border = _accent
+			bw = 2
+		"open":
+			border = Color(1, 1, 1, 0.55)
+	b.add_theme_stylebox_override("normal", _flat(bg, 12, border, bw))
+	b.add_theme_stylebox_override("hover", _flat(bg.lightened(0.06) if state == "open" else bg, 12, _accent if state == "open" else border, bw))
+	b.add_theme_stylebox_override("pressed", _flat(bg, 12, border, bw))
+	b.add_theme_stylebox_override("disabled", _flat(bg, 12, border, bw))
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	b.modulate = Color(1, 1, 1, 0.4) if state in ["closed", "locked"] else Color.WHITE
+
+
+func _refresh_skills() -> void:
+	for i in _panel_rows.size():
+		var r: Dictionary = _panel_rows[i]
+		var id: String = r["id"]
+		var lv: int = player.skill_levels[id]
+		r["icon"].locked = lv <= 0
+		r["icon"].queue_redraw()
+		for k in r["pips"].size():
+			r["pips"][k].add_theme_stylebox_override("panel", _flat(_accent if k < lv else Color(1, 1, 1, 0.1), 4))
+		var pend := 0
+		for t in 2:
+			if player.mod_block(id, t) == "":
+				pend += 1
+		if lv <= 0:
+			r["note"].text = "Sv %d'de açılır" % r["unlock"]
+			r["note"].add_theme_color_override("font_color", UI_MUTED)
+		elif pend > 0:
+			r["note"].text = "Uzmanlık seç!"
+			r["note"].add_theme_color_override("font_color", _accent)
+		else:
+			var names := []
+			for mid in player.skill_mods.get(id, []):
+				names.append(SkillData.find_mod(id, mid).get("name", ""))
+			r["note"].text = " · ".join(names)
+			r["note"].add_theme_color_override("font_color", UI_MUTED)
+		_skill_card_style(r["btn"], i == _skill_sel)
+
+	var sel: Dictionary = _panel_rows[_skill_sel]
+	var sid: String = sel["id"]
+	var d: Dictionary = SkillData.SKILLS[sid]
+	var slv: int = player.skill_levels[sid]
+	var levels: Array = d["levels"]
+	_sk_detail["title"].text = "%s   [%s]" % [d["name"], SkillData.KEYS[_skill_sel]]
+	_sk_detail["lvl"].text = ("Sv %d / %d" % [slv, SkillData.MAX_LEVEL]) if slv > 0 else "Kilitli"
+	_sk_detail["guide"].text = SkillData.GUIDE.get(sid, d["desc"])
+	var chosen: Array = player.skill_mods.get(sid, [])
+	if slv <= 0:
+		_sk_detail["cur"].text = "Karakter seviyesi %d'de açılır." % sel["unlock"]
+		_sk_detail["next"].text = "Sv 1:  %s" % _fmt_stats(SkillData.apply_mods(sid, levels[0], chosen))
+	else:
+		_sk_detail["cur"].text = "Şu an:  %s" % _fmt_stats(player.skill_stats(sid))
+		_sk_detail["next"].text = ("Sv %d olunca:  %s" % [slv + 1, _fmt_stats(SkillData.apply_mods(sid, levels[slv], chosen))]) if slv < SkillData.MAX_LEVEL else "En yüksek seviyede."
+	var up: Button = _sk_detail["up"]
+	up.disabled = slv <= 0 or slv >= SkillData.MAX_LEVEL or player.skill_points <= 0
+	up.text = "Yükselt (%d)" % player.skill_points if player.skill_points > 0 else "Yükselt"
+	for t in 2:
+		var tier: Dictionary = _sk_detail["tiers"][t]
+		var block: String = player.mod_block(sid, t)
+		var lab := "Sv %d" % SkillData.MOD_LEVELS[t]
+		if block == "":
+			lab += "   ·   seçim yapabilirsin"
+		elif block != "seçildi":
+			lab += "   ·   yetenek Sv %d olunca açılır" % SkillData.MOD_LEVELS[t]
+		tier["label"].text = lab
+		for o in 2:
+			var od: Dictionary = SkillData.SKILL_MODS[sid][t][o]
+			var ob: Dictionary = tier["opts"][o]
+			ob["name"].text = od["name"]
+			ob["desc"].text = od["desc"]
+			var state := "locked"
+			if chosen.size() > t:
+				state = "chosen" if chosen[t] == od["id"] else "closed"
+			elif block == "":
+				state = "open"
+			_opt_style(ob["btn"], state)
+			ob["btn"].disabled = state != "open"
+
+
+func _virtue_state(b: String, tier: int, id: String) -> String:
+	var taken: Array = player.virtues[b]
+	if taken.has(id):
+		return "taken"
+	if tier < taken.size():
+		return "closed"  # bu kademede diğer seçenek alındı
+	if tier == taken.size() and player.virtue_block(b) == "":
+		return "open"
+	return "locked"
+
+
+func _refresh_virtues() -> void:
+	if _vsel.is_empty():
+		_vsel = {"branch": TreeData.VIRTUE_ORDER[0], "id": TreeData.tier_nodes(TreeData.VIRTUE_ORDER[0], 0)[0]["id"]}
+	for r in _vrows:
+		var b: String = r["id"]
+		var col: Color = TreeData.VIRTUES[b]["color"]
+		var n: int = player.virtues[b].size()
+		r["count"].text = "%d / %d" % [n, TreeData.TIER_LEVEL.size()]
+		for t in r["lines"].size():
+			r["lines"][t].color = col if t < n - 1 else Color(1, 1, 1, 0.1)
+	for nd in _vnodes:
+		var b: String = nd["branch"]
+		var col: Color = TreeData.VIRTUES[b]["color"]
+		var st := _virtue_state(b, nd["tier"], nd["id"])
+		var sel: bool = _vsel.get("id", "") == nd["id"]
+		var bg := UI_CARD
+		var border := UI_LINE
+		var bw := 1
+		var fg := UI_MUTED
+		match st:
+			"taken":
+				bg = Color(col, 0.28)
+				border = col
+				fg = UI_TEXT
+			"open":
+				border = Color(1, 1, 1, 0.6)
+				fg = UI_TEXT
+		if sel:
+			border = GOLD if st != "taken" else col.lightened(0.4)
+			bw = 2
+		var btn: Button = nd["btn"]
+		for k in ["normal", "hover", "pressed", "disabled"]:
+			btn.add_theme_stylebox_override(k, _flat(bg.lightened(0.05) if k == "hover" else bg, 10, border, bw))
+		btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+		for k in ["font_color", "font_hover_color", "font_pressed_color"]:
+			btn.add_theme_color_override(k, fg)
+		btn.add_theme_font_size_override("font_size", 13)
+		btn.modulate = Color(1, 1, 1, 0.35) if st == "closed" else (Color(1, 1, 1, 0.6) if st == "locked" else Color.WHITE)
+	# Ayrıntı
+	var sb: String = _vsel["branch"]
+	var sid: String = _vsel["id"]
+	var node := TreeData.find_node(sb, sid)
+	var tier := 0
+	for nd in _vnodes:
+		if nd["id"] == sid:
+			tier = nd["tier"]
+	var choice: bool = TreeData.tier_nodes(sb, tier).size() > 1
+	_vdet["name"].text = node.get("name", "")
+	_vdet["name"].add_theme_color_override("font_color", TreeData.VIRTUES[sb]["color"])
+	_vdet["meta"].text = "%s  ·  %d. kademe  ·  Sv %d%s" % [TreeData.VIRTUES[sb]["name"], tier + 1, TreeData.TIER_LEVEL[tier], "  ·  iki seçenekten yalnızca biri alınır" if choice else ""]
+	_vdet["desc"].text = node.get("desc", "")
+	var st := _virtue_state(sb, tier, sid)
+	var btn: Button = _vdet["btn"]
+	var block: String = player.virtue_block(sb)
+	_style_btn(btn, TreeData.VIRTUES[sb]["color"], Color(0.08, 0.08, 0.1), 12, 15)
+	btn.disabled = st != "open"
+	match st:
+		"taken":
+			btn.text = "Alındı"
+		"closed":
+			btn.text = "Diğeri seçildi"
+		"open":
+			btn.text = "Al  (Enter)"
+		_:
+			if tier > player.virtues[sb].size():
+				btn.text = "Önceki kademe"
+			elif block == "puan yok":
+				btn.text = "Erdem puanı yok"
+			else:
+				btn.text = "Sv %d'de açılır" % TreeData.TIER_LEVEL[tier]
 # ---------------------------------------------------------------- Yetenek açıklama kartı (simge üzerine gelince)
 
 func _build_tooltip(root: Control) -> void:

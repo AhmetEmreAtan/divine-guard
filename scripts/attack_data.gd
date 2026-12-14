@@ -67,11 +67,13 @@ const ATTACKS := {
 const BACKSTAB := 1.5
 const CRIT_MULT := 1.75
 ## Her karakter seviyesinde: + can, + hasar oranı (T)
-const HP_PER_LEVEL := 8.0
-const DMG_PER_LEVEL := 0.04
-const MAX_CHAR_LEVEL := 20
+const HP_PER_LEVEL := 6.0
+const DMG_PER_LEVEL := 0.03
+const MAX_CHAR_LEVEL := 30
 
 
-## Bir sonraki seviyeye gereken deneyim (T).
+## Bir sonraki seviyeye gereken deneyim (T). Her seviyede katlanarak artar:
+## Sv1→2: 90, Sv5: 366, Sv10: 981, Sv20: 3111, Sv29: 5052 (sıradan düşman 4-22 XP verir).
 static func xp_needed(level: int) -> int:
-	return 40 + 30 * (level - 1)
+	var n := level - 1
+	return 90 + 45 * n + 6 * n * n
