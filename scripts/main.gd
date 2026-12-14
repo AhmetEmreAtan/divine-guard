@@ -17,6 +17,7 @@ const SaveGame := preload("res://scripts/save_game.gd")
 const MinimapScript := preload("res://scripts/ui/minimap.gd")
 const Villagers := preload("res://scripts/world/villagers.gd")
 const DungeonManager := preload("res://scripts/dungeon/dungeon_manager.gd")
+const Residents := preload("res://scripts/world/residents.gd")
 const SwampEnemy := preload("res://scripts/swamp_enemy.gd")
 const MusicDirector := preload("res://scripts/music_director.gd")
 const WMap := preload("res://scripts/world/world_map.gd")
@@ -50,6 +51,9 @@ var villagers: Node3D
 var minimap: Control
 ## Zindanlar (scripts/dungeon/): girişler, iniş/çıkış, içerideyken dalgalar durur.
 var dungeons: Node
+## Biyom sakinleri (gündüz de dünyada dolaşan sürüler): scripts/world/residents.gd
+var residents: Node
+var _was_night := false
 var weapon_panel: CanvasLayer
 var _talk_id := ""
 ## Yeni oyunun köy girişi: Elara (ve Mira) ile kısa tanışma. Boş değilken oyun bekler.
@@ -124,6 +128,10 @@ func _ready() -> void:
 	dungeons.set_script(DungeonManager)
 	add_child(dungeons)
 	dungeons.setup(self)
+	residents = Node.new()
+	residents.set_script(Residents)
+	add_child(residents)
+	residents.setup(self)
 	# Silah paneli [I]: kuşanma, Mira'nın yanında satın alma
 	weapon_panel = CanvasLayer.new()
 	weapon_panel.set_script(WeaponPanel)
@@ -192,6 +200,17 @@ func _process(delta: float) -> void:
 	_update_hearth()
 	if dungeons.active:
 		return  # zindanda dalga yok; odaları crypt.gd yönetir
+	# Gece dalgalar gelir; gündüz yalnızca biyom sakinleri dolaşır (residents.gd)
+	var night := is_night()
+	if night != _was_night:
+		_was_night = night
+		if night:
+			hud.flash("Gece çöktü\nSolgunluk dalga dalga saldırıyor!", 3.0)
+			_next_wave_timer = 3.0
+		else:
+			hud.flash("Şafak söktü\nDalgalar çekildi. Sürüler yuvalarına döndü.", 3.0)
+	if not night:
+		return
 	var safe: bool = world.is_safe(player.global_position)
 	if safe != _was_safe:
 		_was_safe = safe
@@ -199,7 +218,7 @@ func _process(delta: float) -> void:
 			hud.toast("Ocak'ın ışığındasın: dalgalar duraklar")
 	if safe:
 		return
-	if get_tree().get_nodes_in_group("enemies").is_empty():
+	if not get_tree().get_nodes_in_group("enemies").any(func(e): return not e.has_meta("resident")):
 		_next_wave_timer -= delta
 		if _next_wave_timer <= 0.0:
 			_start_next_wave()
@@ -220,7 +239,7 @@ func _start_village_intro() -> void:
 		["Demirci Mira", "Alden! Yaşıyorsun! ...Bununla mı dünyayı kurtaracaksın? O paslı kılıçla?"],
 		["Alden", "Başka kılıcım yok."],
 		["Demirci Mira", "Şimdilik. Sisten Kül özü getir, örsümde ağzını açarım."],
-		["Rahibe Elara", "Parçalardan biri Kül Ovası'ndaki eski mezarlığa düştü. Onu Mezar Bekçisi taşıyor. Köyden çık ve sisin içindeki ölülerle savaş; Bekçi er geç ortaya çıkar."],
+		["Rahibe Elara", "Parçalardan biri Kül Ovası'ndaki eski mezarlığa düştü. Onu Mezar Bekçisi taşıyor. Gündüz ölüler yuvalarında dolaşır; gece çökünce dalga dalga saldırırlar. Gece savaş, Bekçi er geç ortaya çıkar."],
 		["Rahibe Elara", "Düşersen Ocak seni geri çağırır. Yaralanınca buraya dön: ateş iksirlerini doldurur. Git, Alden."],
 	]
 	_show_intro_line()
@@ -264,7 +283,7 @@ func _update_hearth() -> void:
 	elif player.potions < player.potion_max:
 		lines.append("[E] İksirleri doldur")
 	else:
-		lines.append("Ocak Sv %d · parça için Kül Ovası'nın komutanını yen (her %d. dalga)" % [world.hearth_level, BOSS_EVERY])
+		lines.append("Ocak Sv %d · parça için Kül Ovası'nın komutanını yen (gece, her %d. dalga)" % [world.hearth_level, BOSS_EVERY])
 	if player.potion_max < POTION_MAX_CAP:
 		lines.append("[G] İksir kapasitesi +1 (%d Kül özü, sende %d)" % [POTION_UPGRADE_COST, player.ash])
 	hud.set_prompt("\n".join(lines))
@@ -450,6 +469,12 @@ func _water_spot(min_d: float, max_d: float) -> Vector3:
 			return p
 		p = _spawn_pos(min_d, max_d)
 	return p
+
+
+## Gece mi? (19:30 - 05:30 arası dalgalar gelir)
+func is_night() -> bool:
+	var h: float = world.day_night.hour
+	return h >= 19.5 or h < 5.5
 
 
 func _spawn_pos(min_d: float, max_d: float) -> Vector3:
