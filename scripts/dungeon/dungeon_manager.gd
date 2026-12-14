@@ -23,7 +23,8 @@ var _busy := false
 func setup(m: Node) -> void:
 	main = m
 	for d in WM.DUNGEONS:
-		var gate := _build_hollow_entrance() if d.get("theme", "crypt") == "hollow" else _build_entrance()
+		var theme: String = d.get("theme", "crypt")
+		var gate := _build_hollow_entrance() if theme == "hollow" else (_build_bell_entrance() if theme == "bell" else _build_entrance())
 		gate.position = Vector3(d["pos"].x, 0, d["pos"].y)
 		main.world.add_child(gate)  # dünyayla birlikte gelir gider
 	var layer := CanvasLayer.new()
@@ -46,7 +47,7 @@ func _process(_delta: float) -> void:
 	var p: Vector3 = main.player.global_position
 	for d in WM.DUNGEONS:
 		if Vector2(p.x, p.z).distance_to(d["pos"]) < ENTER_REACH:
-			main.hud.set_prompt("[E] %s'e in" % d["name"])
+			main.hud.set_prompt("[E] İçeri gir: %s" % d["name"])
 			if Input.is_action_just_pressed("interact"):
 				enter(d)
 			return
@@ -205,3 +206,56 @@ func _build_hollow_entrance() -> Node3D:
 	root.add_child(light)
 	MK.solid_round(root, Vector3(-0.8, 0, 0), 2.5, 3.0)
 	return root
+
+
+
+## Çürük Bataklık'taki Batık Çan Kulesi: yarısı balçığa gömülmüş, eğilmiş yuvarlak taş kule;
+## tepesinde kırık çan iskelesi, dibinde suya inen basamaklı kapı. Kapı doğuya bakar.
+func _build_bell_entrance() -> Node3D:
+	var root := Node3D.new()
+	var stone := MK.mat(Color("5a6058"))
+	var moss := MK.mat(Color("3f4a2c"))
+	var dark := MK.mat(Color("0e1210"))
+	var wood := MK.mat(Color("3a2c20"))
+	var bronze := MK.mat(Color("6e5e34"), 0.5)
+	var tower := Node3D.new()
+	tower.rotation_degrees = Vector3(0, 0, 6)  # balçığa gömülürken eğilmiş
+	root.add_child(tower)
+	MK.add(tower, MK.cyl(2.2, 2.6, 5.5, 10), stone, Vector3(-0.8, 2.75, 0))
+	MK.add(tower, MK.cyl(2.45, 2.45, 0.35, 10), moss, Vector3(-0.8, 5.5, 0))
+	for k in 4:
+		var a := TAU * k / 4.0
+		MK.add(tower, MK.box(Vector3(0.35, 1.6, 0.35)), wood, Vector3(-0.8 + cos(a) * 1.5, 6.4, sin(a) * 1.5))
+	MK.add(tower, MK.cone(2.1, 1.2, 4), MK.mat(Color("2c3028")), Vector3(-0.8, 7.8, 0), Vector3(0, 45, 0))
+	MK.add(tower, MK.cyl(0.4, 0.8, 0.9, 10), bronze, Vector3(-0.8, 6.5, 0), Vector3(0, 0, -20))
+	# Yosun lekeleri ve sızan su izleri
+	for k in 5:
+		var a := rng_angle(k)
+		MK.add(tower, MK.box(Vector3(0.6, 1.6, 0.1)), moss, Vector3(-0.8 + cos(a) * 2.4, 1.2 + k * 0.6, sin(a) * 2.4), Vector3(0, -rad_to_deg(a) + 90, 0))
+	# Kapı: doğu yüzünde karanlık ağız ve suya inen basamaklar
+	MK.add(root, MK.box(Vector3(0.6, 2.4, 2.4)), stone, Vector3(1.5, 1.2, 0))
+	MK.add(root, MK.box(Vector3(0.2, 2.0, 1.6)), dark, Vector3(1.85, 1.0, 0))
+	for i in 3:
+		MK.add(root, MK.box(Vector3(0.5, 0.1, 2.0)), stone, Vector3(2.3 + i * 0.5, 0.25 - i * 0.08, 0))
+	# Çevresinde batık taşlar
+	for p in [Vector3(3.2, 0, -2.6), Vector3(2.8, 0, 2.9), Vector3(-3.5, 0, 2.8)]:
+		MK.add(root, MK.box(Vector3(0.7, 0.5, 0.9)), stone, p + Vector3(0, 0.2, 0), Vector3(12, 30, 8))
+	MK.bake(root)
+	for z in [-1.4, 1.4]:
+		var lamp := Node3D.new()
+		lamp.add_to_group("no_bake")
+		root.add_child(lamp)
+		MK.add(lamp, MK.box(Vector3(0.1, 1.6, 0.1)), wood, Vector3(2.6, 0.8, z * 1.5))
+		MK.add(lamp, MK.sphere(0.15, 5), MK.glow(Color(0.65, 1.0, 0.45), 1.8), Vector3(2.6, 1.7, z * 1.5))
+	var light := OmniLight3D.new()
+	light.light_color = Color(0.65, 1.0, 0.5)
+	light.light_energy = 1.4
+	light.omni_range = 7.0
+	light.position = Vector3(2.8, 1.5, 0)
+	root.add_child(light)
+	MK.solid_round(root, Vector3(-0.8, 0, 0), 2.5, 5.0)
+	return root
+
+
+static func rng_angle(k: int) -> float:
+	return k * 1.3 + 0.4

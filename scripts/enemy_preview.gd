@@ -4,9 +4,11 @@ extends Node3D
 ## Komut satırı: -- --shot <klasör> ile ekran görüntüsü alıp kapanır; -- --forest ile Fısıltılı Orman ruhları.
 
 const EnemyScript := preload("res://scripts/enemy.gd")
+const SwampEnemy := preload("res://scripts/swamp_enemy.gd")
+const SWAMP := ["leech", "drowned", "bloater", "harpooner", "lantern", "spitter", "rust_knight", "sunken_king", "bell_warden"]
 const ASH := ["skeleton", "archer", "rat", "hound", "priest", "brute", "boss"]
 const FOREST := ["whisper", "raven", "ghost_hunter", "mourner", "rootdead", "silent_warden", "weeping_mother"]
-const BOSSES := ["boss", "archpriest", "weeping_mother", "silent_warden"]
+const BOSSES := ["boss", "archpriest", "weeping_mother", "silent_warden", "sunken_king", "bell_warden"]
 var KINDS: Array = ASH
 
 var _cam: Camera3D
@@ -41,13 +43,18 @@ func _ready() -> void:
 	if OS.get_cmdline_user_args().has("--forest"):
 		KINDS = FOREST
 		gm.albedo_color = Color(0.2, 0.25, 0.21)
-	var spacing := [0.0, 2.0, 1.7, 1.7, 2.0, 2.0, 2.6]
+	if OS.get_cmdline_user_args().has("--swamp"):
+		KINDS = SWAMP
+		gm.albedo_color = Color(0.23, 0.22, 0.15)
+	var spacing := [0.0, 2.0, 1.7, 1.7, 2.0, 2.0, 2.6] if KINDS != SWAMP else [0.0, 1.4, 1.8, 1.7, 1.6, 1.7, 1.8, 2.6, 3.0]
 	var x := -6.0
 	for i in KINDS.size():
 		x += spacing[i]
 		var e := CharacterBody3D.new()
-		e.set_script(EnemyScript)
+		e.set_script(SwampEnemy if KINDS[i] in SwampEnemy.KINDS else EnemyScript)
 		e.kind = KINDS[i]
+		if KINDS[i] == "drowned":
+			e.emerge = false
 		e.is_brute = KINDS[i] == "brute"
 		e.is_boss = KINDS[i] in BOSSES
 		e.position = Vector3(1, 0, -1).normalized() * x
@@ -95,6 +102,16 @@ func _shoot(dir: String) -> void:
 	for f in 4:
 		await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(dir.path_join("dusmanlar.png"))
+	if KINDS == SWAMP:
+		for k in SWAMP:
+			_enemies[k]._visual.rotation.y = deg_to_rad(200)
+			_cam.size = 3.8 if k in BOSSES else (1.4 if k == "leech" else 2.6)
+			_place_camera(_enemies[k].position + Vector3(0, 1.6 if k in BOSSES else (0.2 if k == "leech" else 0.9), 0))
+			for f in 4:
+				await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png(dir.path_join("bataklik_%s.png" % k))
+		get_tree().quit()
+		return
 	if KINDS == FOREST:
 		for k in ["whisper", "ghost_hunter", "mourner", "rootdead", "weeping_mother", "silent_warden"]:
 			_enemies[k]._visual.rotation.y = deg_to_rad(200)
