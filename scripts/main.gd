@@ -252,9 +252,7 @@ func _update_hearth() -> void:
 
 ## Hikâye silahı: köylü, Ocak yeterince büyüdüyse silahını bir kez verir (weapon_data.gd source "story").
 func _try_gift(giver: String) -> bool:
-	if player.class_id != "kutsal_savasci":
-		return false
-	for wid in WeaponData.ORDER:
+	for wid in WeaponData.order_for(player.class_id):
 		var w: Dictionary = WeaponData.WEAPONS[wid]
 		if w["source"] == "story" and w["giver"] == giver and world.hearth_level >= w["hearth"] and player.grant_weapon(wid):
 			hud.show_dialog(villagers.display_name(giver) if giver != "elara" else "Rahibe Elara", WeaponData.GIFT_LINES[wid])

@@ -18,6 +18,10 @@ var shape := "orb"  # orb / arrow
 var size := 0.22
 ## Yetenekten çıktıysa true: ruhlar (Fısıltılı Orman) yetenek ışığından fazla hasar alır.
 var from_skill := false
+## Büyücü asaları (player.gd _apply_staff): hedefe dönme hızı (rad/sn), isabette / patlamada çağrılanlar
+var homing := 0.0
+var on_hit: Callable  # (enemy)
+var on_impact: Callable  # (konum) yalnızca patlayan mermilerde
 
 var _travelled := 0.0
 var _hit := {}
@@ -55,6 +59,8 @@ func _ready() -> void:
 
 func _physics_process(delta: float) -> void:
 	var step := speed * delta
+	if homing > 0.0:
+		_steer(delta)
 	global_position += dir * step
 	_travelled += step
 	for enemy in get_tree().get_nodes_in_group("enemies"):
@@ -70,6 +76,8 @@ func _physics_process(delta: float) -> void:
 			return
 		if is_instance_valid(shooter):
 			shooter.deal_damage(enemy, damage, dir, knock, 1.0, from_skill)
+			if on_hit.is_valid():
+				on_hit.call(enemy)
 		if pierce <= 0:
 			_end()
 			return
@@ -89,6 +97,10 @@ func _explode() -> void:
 			to.y = 0
 			if to.length() <= explode + enemy.radius:
 				shooter.deal_damage(enemy, damage, to.normalized() if to.length() > 0.01 else dir, knock, 1.0, from_skill)
+				if on_hit.is_valid():
+					on_hit.call(enemy)
+		if on_impact.is_valid():
+			on_impact.call(global_position)
 		if shooter.camera and shooter.camera.has_method("shake"):
 			shooter.camera.shake(0.18)
 	queue_free()
@@ -99,3 +111,25 @@ func _end() -> void:
 	var tw := create_tween()
 	tw.tween_property(self, "scale", Vector3.ONE * 0.01, 0.08)
 	tw.tween_callback(queue_free)
+
+
+## Önündeki en yakın düşmana doğru yavaşça döner (Kehanet Küresi).
+func _steer(delta: float) -> void:
+	var best: Node3D = null
+	var best_d := 8.0
+	for enemy in get_tree().get_nodes_in_group("enemies"):
+		if _hit.has(enemy):
+			continue
+		var to: Vector3 = enemy.global_position - global_position
+		to.y = 0
+		var d := to.length()
+		if d < best_d and d > 0.01 and dir.dot(to / d) > 0.3:
+			best_d = d
+			best = enemy
+	if best == null:
+		return
+	var want: Vector3 = best.global_position - global_position
+	want.y = 0
+	var ang := dir.signed_angle_to(want.normalized(), Vector3.UP)
+	dir = dir.rotated(Vector3.UP, clampf(ang, -homing * delta, homing * delta)).normalized()
+	look_at(global_position + dir, Vector3.UP)

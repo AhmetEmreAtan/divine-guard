@@ -11,7 +11,8 @@ var radius := 5.0
 var dps := 15.0
 var duration := 4.0
 var color := Color(1, 0.9, 0.5)
-var kind := "rain"  # rain / storm
+var kind := "rain"  # rain / storm / pool (Fener Asası ışık havuzu) / fire (Kül Kökü)
+var heal_ps := 0.0  # > 0 ise alandaki oyuncuya saniyede bu kadar can
 
 var _t := 0.0
 var _tick := 0.0
@@ -49,7 +50,7 @@ func _ready() -> void:
 			add_child(s)
 			_reset_streak(s, randf() * 6.0)
 			_streaks.append(s)
-	else:
+	elif kind == "storm":
 		_spin = Node3D.new()
 		_spin.position.y = 0.9
 		add_child(_spin)
@@ -94,7 +95,15 @@ func _physics_process(delta: float) -> void:
 				if to.length() <= radius + enemy.radius:
 					shooter.deal_damage(enemy, dps * TICK, to.normalized() if to.length() > 0.01 else Vector3.FORWARD, 0.15, 1.0, true)
 					hit_any = true
-		if hit_any and kind == "rain":
+		if heal_ps > 0.0 and is_instance_valid(shooter):
+			var tp: Vector3 = shooter.global_position - global_position
+			tp.y = 0
+			if tp.length() <= radius:
+				shooter.heal(heal_ps * TICK)
+		if kind in ["pool", "fire"] and randf() < 0.45:
+			var off := Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)) * radius * 0.5
+			FX.ring(get_parent(), global_position + off, Color(color, 0.5), radius * 0.35, 0.4, true)
+		if hit_any and kind in ["rain", "fire"]:
 			FX.ring(get_parent(), global_position, Color(color, 0.4), radius * 0.6, 0.25)
 
 	if _t >= duration:

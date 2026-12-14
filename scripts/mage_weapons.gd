@@ -1,5 +1,5 @@
 extends RefCounted
-## Işık Büyücüsü silah adayları (taslak, kullanıcıyla seçilecek).
+## Işık Büyücüsü asalarının 3D modelleri. Veriler scripts/weapon_data.gd (class "isik_buyucusu").
 ## build(id) -> Node3D: tutma noktası orijinde, silah +Y yönüne uzanır.
 
 const CM := preload("res://scripts/character_model.gd")
@@ -11,26 +11,6 @@ const WOOD := Color("6b4a2f")
 const DARK_WOOD := Color("3b2a20")
 const IVORY := Color("efe6d2")
 const EMBER := Color("ff8a3c")
-
-## Öneri tablosu (T): dmg hasar çarpanı, speed atış hızı çarpanı, range menzil (m)
-const WEAPONS := {
-	"cirak_asasi": {"name": "Çırak Asası", "kind": "Asa", "source": "başlangıç", "dmg": 1.0, "speed": 1.0, "range": 14.0,
-		"desc": "Elara'nın ilk derste verdiği asa. Dengeli ışık kıvılcımları."},
-	"fener_asasi": {"name": "Elara'nın Fener Asası", "kind": "Asa", "source": "hikâye ödülü (Elara)", "dmg": 1.15, "speed": 0.95, "range": 14.0,
-		"desc": "Küre patladığı yerde 3 sn ışık havuzu kalır: seni iyileştirir, düşmanı yakar."},
-	"prizma_asasi": {"name": "Prizma Asa", "kind": "Asa", "source": "Mira · 90 Kül özü", "dmg": 0.9, "speed": 1.1, "range": 15.0,
-		"desc": "3. kombo ve sert atış ışığı üç ışına böler, yelpaze gibi saçılır."},
-	"kehanet_kuresi": {"name": "Kehanet Küresi", "kind": "Tek el küre", "source": "Mira · 70 Kül özü", "dmg": 0.75, "speed": 1.4, "range": 12.0,
-		"desc": "Avucunda süzülen küre. Çok hızlı, hafif izleyen kıvılcımlar."},
-	"yildiz_degnegi": {"name": "Yıldız Değneği", "kind": "Değnek", "source": "Mira · 110 Kül özü", "dmg": 0.85, "speed": 1.2, "range": 13.0,
-		"desc": "Kısa değnek. Vurduğu ışık yakındaki 2 düşmana daha sıçrar."},
-	"kul_koku": {"name": "Kül Kökü", "kind": "Asa", "source": "zindan · Unutulmuş Mahzen", "dmg": 1.35, "speed": 0.85, "range": 13.0,
-		"desc": "Yanmış ağaç kökü, içinde köz. Küreler büyük patlar, yerde ateş bırakır."},
-	"aurel_gozu": {"name": "Aurel'in Gözü", "kind": "Efsanevi asa", "source": "zindan · Kovuk Ağacı", "dmg": 1.6, "speed": 1.0, "range": 16.0,
-		"desc": "Güneş halkasında süzülen kristal göz. Sert atış 1,5 sn süren ışık huzmesine dönüşür."},
-}
-const ORDER := ["cirak_asasi", "fener_asasi", "prizma_asasi", "kehanet_kuresi", "yildiz_degnegi", "kul_koku", "aurel_gozu"]
-
 
 static func build(id: String) -> Node3D:
 	var n: Node3D
