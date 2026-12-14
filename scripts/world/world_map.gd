@@ -20,7 +20,7 @@ const REGIONS := {
 const BIOMES := {
 	"kul_ovasi": {"name": "Kül Ovası", "built": true, "ground": Color(0.34, 0.32, 0.29), "alt": Color(0.27, 0.25, 0.23)},
 	"fisiltili_orman": {"name": "Fısıltılı Orman", "built": true, "dir": Vector2(1, 0), "ground": Color(0.2, 0.25, 0.21), "alt": Color(0.16, 0.2, 0.18)},
-	"curuk_bataklik": {"name": "Çürük Bataklık", "built": false, "dir": Vector2(1, 1)},
+	"curuk_bataklik": {"name": "Çürük Bataklık", "built": true, "dir": Vector2(1, 1), "ground": Color(0.23, 0.22, 0.15), "alt": Color(0.17, 0.18, 0.12)},
 	"kizil_corak": {"name": "Kızıl Çorak Topraklar", "built": false, "dir": Vector2(-1, 1)},
 	"antik_kalintilar": {"name": "Antik Kalıntılar", "built": false, "dir": Vector2(-1, -1)},
 }
@@ -30,6 +30,7 @@ const BIOMES := {
 const DUNGEONS := [
 	{"id": "unutulmus_mahzen", "name": "Unutulmuş Mahzen", "pos": Vector2(-11, -62), "exit": Vector2(-6.5, -62), "theme": "crypt"},
 	{"id": "kovuk_agaci", "name": "Kovuk Ağacı", "pos": Vector2(126, -9), "exit": Vector2(130.5, -9), "theme": "hollow"},
+	{"id": "batik_kule", "name": "Batık Çan Kulesi", "pos": Vector2(84, 152), "exit": Vector2(88.5, 152), "theme": "bell"},
 ]
 
 ## Köy merkezi (Ocak) ve köy sınırı.
@@ -44,6 +45,8 @@ const ROADS := [
 	[Vector2(6, 0), Vector2(27, 0), Vector2(60, 5), Vector2(100, -4), Vector2(150, 6), Vector2(224, 0)],
 	# Güney: terk edilmiş çiftliklere
 	[Vector2(0, 6), Vector2(0, 27), Vector2(5, 50), Vector2(-3, 85), Vector2(2, 130)],
+	# Güneydoğu: çiftlik yolundan ayrılıp Çürük Bataklık'a ve batık çan kulesine
+	[Vector2(5, 50), Vector2(30, 82), Vector2(52, 112), Vector2(80, 148), Vector2(84, 152)],
 ]
 const ROAD_HALF_WIDTH := 1.3
 
@@ -64,10 +67,48 @@ static func in_world(c: Vector2i) -> bool:
 const FOREST_X := 96.0
 
 
+## Çürük Bataklık güneydoğuda başlar (z > SWAMP_Z, x > SWAMP_X, ormanın güneyi).
+const SWAMP_Z := 96.0
+const SWAMP_X := 20.0
+
+
 static func biome_at(p: Vector2) -> String:
+	if absf(p.x) > WORLD_HALF + 40.0 or absf(p.y) > WORLD_HALF + 40.0:
+		return "kul_ovasi"  # dünyanın dışı (zindanlar ORIGIN'de)
 	if p.x > FOREST_X and absf(p.y) < p.x:
 		return "fisiltili_orman"
+	if p.y > SWAMP_Z and p.x > SWAMP_X:
+		return "curuk_bataklik"
 	return "kul_ovasi"
+
+
+## 0 = Kül Ovası, 1 = bataklık (sınırda yumuşak geçiş).
+static func swamp_weight(p: Vector2) -> float:
+	if absf(p.x) > WORLD_HALF + 40.0 or absf(p.y) > WORLD_HALF + 40.0:
+		return 0.0
+	if p.x > 0.0 and absf(p.y) < p.x and p.x > FOREST_X - 10.0:
+		return 0.0
+	return smoothstep(SWAMP_Z - 10.0, SWAMP_Z + 8.0, p.y) * smoothstep(SWAMP_X - 10.0, SWAMP_X + 8.0, p.x)
+
+
+static var _water_noise: FastNoiseLite
+
+
+## Sığ su birikintisi mi? Oyuncuyu yavaşlatır, Boğulmuşlar buradan çıkar. Yollar ve zindan kapısı kuru.
+static func is_water(p: Vector2) -> bool:
+	if swamp_weight(p) < 0.6:
+		return false
+	if road_distance(p) < ROAD_HALF_WIDTH + 1.2:
+		return false
+	for d in DUNGEONS:
+		if p.distance_to(d["pos"]) < 9.0:
+			return false
+	if _water_noise == null:
+		_water_noise = FastNoiseLite.new()
+		_water_noise.seed = 4242
+		_water_noise.frequency = 0.055
+		_water_noise.fractal_octaves = 2
+	return _water_noise.get_noise_2d(p.x, p.y) > 0.06
 
 
 ## 0 = Kül Ovası, 1 = orman. Zemin renginin biyom sınırında yumuşak geçmesi için.
@@ -123,6 +164,12 @@ static func ground_color(p: Vector2, level: int) -> Color:
 	if fw > 0.0:
 		var f: Dictionary = BIOMES["fisiltili_orman"]
 		ash = ash.lerp((f["ground"] as Color).lerp(f["alt"], clampf(n * 0.5 + 0.5, 0.0, 1.0)), fw)
+	var sw := swamp_weight(p)
+	if sw > 0.0:
+		var sb: Dictionary = BIOMES["curuk_bataklik"]
+		ash = ash.lerp((sb["ground"] as Color).lerp(sb["alt"], clampf(n * 0.5 + 0.5, 0.0, 1.0)), sw)
+		if is_water(p):
+			return Color(0.1, 0.15, 0.13).lerp(Color(0.13, 0.17, 0.12), clampf(n * 0.5 + 0.5, 0.0, 1.0))
 	# Kül arasında yer yer yanmış buğdayın kalıntısı: koyu kahve
 	if n > 0.35:
 		ash = ash.lerp(Color(0.24, 0.2, 0.16), 0.5)

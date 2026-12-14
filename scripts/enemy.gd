@@ -34,7 +34,7 @@ const EnemyArrow := preload("res://scripts/enemy_arrow.gd")
 const MK := preload("res://scripts/world/mesh_kit.gd")
 const SlowZone := preload("res://scripts/slow_zone.gd")
 
-enum State { CHASE, WINDUP, RECOVER, STAGGER, DEAD, SLAM, LEAP, CAST, ROOT, VANISH }
+enum State { CHASE, WINDUP, RECOVER, STAGGER, DEAD, SLAM, LEAP, CAST, ROOT, VANISH, CUSTOM }
 enum Warn { WHITE, RED, YELLOW }
 const WARN_COLORS := [Color(0.92, 0.97, 1.0), Color(1.0, 0.18, 0.12), Color(1.0, 0.82, 0.2)]
 
@@ -130,6 +130,14 @@ const BACKOFF_REST := 2.6
 var _backoff := 0.0
 var _backoff_rest := 0.0
 var _hp_bar: MeshInstance3D
+## Alt sınıf (swamp_enemy.gd gibi) kendi davranışını kancalarla ekler: true ise _custom_* çağrılır.
+var _custom := false
+## Fenerci'nin ışığında: aldığı hasar %30 azalır.
+var ward_t := 0.0
+var _ward_mesh: MeshInstance3D
+var _hp_bar_w := 1.0
+var _hp_fill_mesh: QuadMesh
+var _hp_fill_mat: StandardMaterial3D
 
 
 func _ready() -> void:
@@ -142,7 +150,9 @@ func _ready() -> void:
 	if is_boss and kind == "skeleton":
 		kind = "boss"
 	_base_color = Color(0.86, 0.83, 0.74)  # kemik
-	if kind == "archer":
+	if _custom_stats():
+		pass
+	elif kind == "archer":
 		speed = randf_range(3.0, 3.6)
 		max_hp = 22.0
 		damage = 8.0
@@ -325,24 +335,30 @@ func _ready() -> void:
 		h_model = 3.4
 	elif kind == "brute":
 		h_model = 2.3
-	_model = EnemyModel.build(kind, h_model, _mat)
+	h_model = _custom_height(h_model)
+	_model = _build_model(h_model)
 	_visual.add_child(_model)
 	_walk_t = randf() * TAU
 	if kind == "raven":
 		_visual.position.y = 1.0  # havada uçar
 
-	# Can barı (kameraya dönük)
+	# Can barı (kameraya dönük): koyu zemin + soldan dolan dolgu. Billboard ölçeği yok
+	# saydığı için dolgu, mesh boyu ve ofsetiyle kısaltılır (_update_hp_bar).
+	_hp_bar_w = maxf(radius * 2.2, 0.9)
 	_hp_bar = MeshInstance3D.new()
-	var qm := QuadMesh.new()
-	qm.size = Vector2(radius * 2.0, 0.12)
-	_hp_bar.mesh = qm
-	var bar_mat := StandardMaterial3D.new()
-	bar_mat.albedo_color = Color(0.3, 1.0, 0.4)
-	bar_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	bar_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	_hp_bar.material_override = bar_mat
+	var bg := QuadMesh.new()
+	bg.size = Vector2(_hp_bar_w + 0.08, 0.2)
+	_hp_bar.mesh = bg
+	_hp_bar.material_override = _bar_material(Color(0.05, 0.04, 0.05, 0.85), 0)
 	_hp_bar.position.y = maxf(h, h_model) + 0.3
 	_hp_bar.visible = false
+	_hp_fill_mesh = QuadMesh.new()
+	_hp_fill_mesh.size = Vector2(_hp_bar_w, 0.12)
+	var fill := MeshInstance3D.new()
+	fill.mesh = _hp_fill_mesh
+	_hp_fill_mat = _bar_material(Color(0.3, 1.0, 0.4), 1)
+	fill.material_override = _hp_fill_mat
+	_hp_bar.add_child(fill)
 	add_child(_hp_bar)
 
 	if is_boss:
@@ -387,6 +403,18 @@ func _ready() -> void:
 	_shield_mesh.position.y = h * 0.5
 	_shield_mesh.visible = false
 	add_child(_shield_mesh)
+	# Fenerci ışığı: ayak altında altın halka
+	_ward_mesh = MeshInstance3D.new()
+	var wm := TorusMesh.new()
+	wm.inner_radius = radius + 0.1
+	wm.outer_radius = radius + 0.22
+	wm.rings = 16
+	wm.ring_segments = 4
+	_ward_mesh.mesh = wm
+	_ward_mesh.material_override = FX.glow_material(Color(1.0, 0.85, 0.45, 0.6))
+	_ward_mesh.position.y = 0.1
+	_ward_mesh.visible = false
+	add_child(_ward_mesh)
 
 	# Arkham tarzı uyarı: başın üstünde şimşek
 	_warn = MeshInstance3D.new()
@@ -404,10 +432,12 @@ func _ready() -> void:
 	add_child(_warn)
 
 	# Yer çizgisi: menzilli saldırının ve tazı sıçramasının gideceği yol
-	if kind in ["archer", "priest", "hound", "ghost_hunter", "mourner", "raven"]:
+	if kind in ["archer", "priest", "hound", "ghost_hunter", "mourner", "raven"] or _wants_aim() > 0.0:
 		_aim_line = MeshInstance3D.new()
 		var bm := BoxMesh.new()
 		bm.size = Vector3(0.5 if kind == "hound" else (0.3 if kind == "raven" else 0.18), 0.02, 1.0)
+		if _wants_aim() > 0.0:
+			bm.size.x = _wants_aim()
 		_aim_line.mesh = bm
 		_aim_mat = FX.glow_material(Color(1, 1, 1, 0.0))
 		_aim_line.material_override = _aim_mat
@@ -466,6 +496,8 @@ func _physics_process(delta: float) -> void:
 				_timer = SLAM_WINDUP
 				_slam_disc.visible = true
 				_show_warning(Warn.RED)
+			elif _custom:
+				move = _custom_chase(delta, dist, dir)
 			elif kind in ["whisper", "silent_warden"]:
 				move = _whisper_chase(delta, dist, dir)
 			elif kind == "rootdead":
@@ -570,12 +602,17 @@ func _physics_process(delta: float) -> void:
 				_cast_marker.scale = Vector3.ONE * (0.4 + 0.8 * k)
 			if _timer <= 0.0:
 				_finish_cast()
+		State.CUSTOM:
+			move = _custom_state(delta, dist, dir)
 		State.RECOVER, State.STAGGER:
 			_timer -= delta
 			if _timer <= 0.0:
 				_state = State.CHASE
 				_mat.emission = Color.BLACK
 
+	if ward_t > 0.0:
+		ward_t -= delta
+		_ward_mesh.visible = ward_t > 0.0
 	_backoff_rest = maxf(_backoff_rest - delta, 0.0)
 	if _haste_t > 0.0:
 		_haste_t -= delta
@@ -613,6 +650,8 @@ func _strike(dist: float, dir: Vector3) -> void:
 	_visual.scale = Vector3.ONE
 	_mat.emission = Color.BLACK
 	_hide_warning()
+	if _custom and _custom_strike(dist, dir):
+		return
 	if kind == "weeping_mother":
 		_mother_scream()
 		return
@@ -701,6 +740,12 @@ func take_hit(amount: float, from_dir: Vector3, crit := false) -> void:
 		amount *= 1.0 + mark_amp
 	if kind == "whisper" or kind == "silent_warden":
 		amount *= 1.4  # görünürken kırılgan
+	if ward_t > 0.0:
+		amount *= 0.7
+	if _custom:
+		amount = _custom_hit(amount, from_dir)
+		if amount <= 0.0:
+			return
 	if kind == "rootdead" and from_dir.length() > 0.01 and forward().dot(from_dir.normalized()) > 0.35:
 		amount *= 1.6
 		FX.float_text(get_parent(), global_position + Vector3(0, 2.0, 0), "Sırt!", Color(1.0, 0.7, 0.3))
@@ -719,7 +764,7 @@ func take_hit(amount: float, from_dir: Vector3, crit := false) -> void:
 	FX.damage_number(get_parent(), global_position, amount, crit, Color(1, 0.75, 1.0) if mark_timer > 0.0 else Color.WHITE)
 	_knock = from_dir * (1.2 if is_boss else (9.0 if not is_brute else 4.0))
 	_hp_bar.visible = not is_boss
-	_hp_bar.scale.x = max(hp / max_hp, 0.0)
+	_update_hp_bar()
 	_flash()
 	if hp <= 0.0:
 		_die()
@@ -731,7 +776,7 @@ func take_hit(amount: float, from_dir: Vector3, crit := false) -> void:
 	# Tazı sıçrarken ve sıçramaya hazırlanırken bozulmaz (kırmızı uyarı).
 	if kind == "hound" and _state in [State.WINDUP, State.LEAP]:
 		return
-	if _heavy:
+	if _heavy or _state == State.CUSTOM:
 		return
 	if not is_brute and not is_boss:
 		_cancel_cast()
@@ -828,6 +873,64 @@ func _flash() -> void:
 	tw.tween_property(_mat, "albedo_color", _base_color, 0.15)
 
 
+# ---------------------------------------------------------------- Alt sınıf kancaları
+## Tür istatistiklerini ayarlar; true dönerse yerleşik türler atlanır.
+func _custom_stats() -> bool:
+	return false
+
+
+## Yer çizgisi isteyen alt türler çizginin genişliğini döndürür (0 = çizgi yok).
+func _wants_aim() -> float:
+	return 0.0
+
+
+func _custom_height(h: float) -> float:
+	return h
+
+
+func _build_model(h: float) -> Node3D:
+	return EnemyModel.build(kind, h, _mat)
+
+
+func _custom_chase(_delta: float, _dist: float, _dir: Vector3) -> Vector3:
+	return Vector3.ZERO
+
+
+func _custom_state(_delta: float, _dist: float, _dir: Vector3) -> Vector3:
+	return Vector3.ZERO
+
+
+func _custom_strike(_dist: float, _dir: Vector3) -> bool:
+	return false
+
+
+func _custom_hit(amount: float, _from_dir: Vector3) -> float:
+	return amount
+
+
+static func _bar_material(c: Color, prio: int) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.no_depth_test = true
+	m.render_priority = prio
+	return m
+
+
+## Can barını güncel cana göre kısaltır (sola yaslı) ve rengini yeşil → sarı → kırmızı yapar.
+func _update_hp_bar() -> void:
+	if _hp_fill_mesh == null:
+		return
+	var r := clampf(hp / max_hp, 0.0, 1.0)
+	_hp_fill_mesh.size.x = maxf(_hp_bar_w * r, 0.001)
+	_hp_fill_mesh.center_offset.x = -_hp_bar_w * (1.0 - r) * 0.5
+	var c := Color(0.95, 0.2, 0.15).lerp(Color(1.0, 0.85, 0.2), clampf(r * 2.0, 0.0, 1.0))
+	if r > 0.5:
+		c = Color(1.0, 0.85, 0.2).lerp(Color(0.3, 1.0, 0.4), (r - 0.5) * 2.0)
+	_hp_fill_mat.albedo_color = c
+
 func _die() -> void:
 	_state = State.DEAD
 	remove_from_group("enemies")
@@ -836,6 +939,7 @@ func _die() -> void:
 	_hp_bar.visible = false
 	_mark_mesh.visible = false
 	_shield_mesh.visible = false
+	_ward_mesh.visible = false
 	_hide_warning()
 	_cancel_cast()
 	_clear_ground_marks()
@@ -889,6 +993,8 @@ func _update_aim(d: Vector3, k: float) -> void:
 		"hound": length = 7.0
 		"raven": length = 6.0
 		"ghost_hunter": length = 18.0
+	if _custom:
+		length = _aim_len
 	_aim_line.visible = true
 	_aim_line.scale.z = length
 	_aim_line.rotation.y = atan2(d.x, d.z)

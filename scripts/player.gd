@@ -8,6 +8,8 @@ signal died
 signal xp_changed(xp: int, needed: int, level: int)
 signal leveled_up(level: int, unlocked: String)
 signal inventory_changed
+## Zehir birikimi (Çürük Bataklık): 0..1 sayaç, poisoned = zehirli mi
+signal poison_changed(amount: float, poisoned: bool)
 
 const SkillData := preload("res://scripts/skill_data.gd")
 const AttackData := preload("res://scripts/attack_data.gd")
@@ -20,6 +22,7 @@ const WeaponData := preload("res://scripts/weapon_data.gd")
 const AreaEffect := preload("res://scripts/area_effect.gd")
 const MountModel := preload("res://scripts/mount_model.gd")
 const TreeData := preload("res://scripts/tree_data.gd")
+const WMap := preload("res://scripts/world/world_map.gd")
 const MOUNT_SPEED := 1.9  # binekteyken hız çarpanı (T)
 const MOUNT_SAFE_DIST := 8.0  # bu mesafede düşman varken bineğe binilmez (binekler savaşmaz)
 
@@ -118,6 +121,18 @@ var slow_timer := 0.0
 var slow_mult := 1.0
 ## Ruhlar (is_spirit) yeteneklerden gelen ışıktan bu kadar fazla hasar alır (Fısıltılı Orman).
 const SPIRIT_LIGHT_BONUS := 0.25
+## Bataklık: sığ suda yavaşlama ve zehir birikimi (T değerler)
+const WATER_SLOW := 0.75
+const POISON_MAX := 100.0
+const POISON_DECAY := 7.0  # zehir almadan 2 sn sonra saniyede düşen
+const POISON_TIME := 5.0
+const POISON_DPS := 3.0
+var poison := 0.0
+var poisoned_t := 0.0
+var _poison_calm := 0.0
+var in_water := false
+var _pull_timer := 0.0
+var _pull_vel := Vector3.ZERO
 var aura_timer := 0.0
 var shield_timer := 0.0
 var shield_hp := 0.0
@@ -214,6 +229,7 @@ func _physics_process(delta: float) -> void:
 	_potion_cd = max(_potion_cd - delta, 0.0)
 	_rush_timer = max(_rush_timer - delta, 0.0)
 	_solace_timer = max(_solace_timer - delta, 0.0)
+	_update_poison(delta)
 	if _attack.is_empty():
 		_calm_t += delta
 	else:
@@ -243,7 +259,14 @@ func _physics_process(delta: float) -> void:
 		_start_dash(move_dir.normalized() if move_dir.length() > 0.1 else facing, DASH_SPEED, DASH_TIME)
 		_dash_cd = DASH_COOLDOWN * (0.8 if has_virtue("sabir", 1) else 1.0)
 
-	if _dash_timer > 0.0:
+	in_water = on_ground and global_position.y < 0.15 and not mounted and WMap.is_water(Vector2(global_position.x, global_position.z))
+	if _pull_timer > 0.0:
+		# Zıpkıncının zinciri: düşmana doğru sürüklenirsin (atılma zinciri koparır)
+		_pull_timer -= delta
+		velocity = _pull_vel
+		if _dash_timer > 0.0:
+			_pull_timer = 0.0
+	elif _dash_timer > 0.0:
 		_dash_timer -= delta
 		velocity = _dash_dir * _dash_speed
 	else:
@@ -252,6 +275,8 @@ func _physics_process(delta: float) -> void:
 		if slow_timer > 0.0:
 			slow_timer -= delta
 			target_vel *= slow_mult
+		if in_water:
+			target_vel *= WATER_SLOW
 		velocity.x = move_toward(velocity.x, target_vel.x, ACCEL * delta)
 		velocity.z = move_toward(velocity.z, target_vel.z, ACCEL * delta)
 	velocity.y = 0.0
@@ -1292,6 +1317,64 @@ func apply_slow(mult: float, time: float) -> void:
 	slow_timer = maxf(slow_timer, time)
 
 
+## Zehir: saldırılar sayacı doldurur; dolunca POISON_TIME sn can kaybı (öldürmez, 1 canda durur).
+func add_poison(amount: float) -> void:
+	if _dead or poisoned_t > 0.0 or amount <= 0.0:
+		return
+	poison = minf(poison + amount, POISON_MAX)
+	_poison_calm = 2.0
+	if poison >= POISON_MAX:
+		poison = 0.0
+		poisoned_t = POISON_TIME
+		FX.float_text(get_parent(), global_position + Vector3(0, 2.2, 0), "Zehirlendin!", Color(0.55, 1.0, 0.35))
+	poison_changed.emit(poison / POISON_MAX, poisoned_t > 0.0)
+
+
+func _update_poison(delta: float) -> void:
+	if poisoned_t > 0.0:
+		poisoned_t -= delta
+		if health > 1.0:
+			health = maxf(health - POISON_DPS * delta, 1.0)
+			health_changed.emit(health, max_health)
+		if poisoned_t <= 0.0:
+			poison_changed.emit(0.0, false)
+	elif poison > 0.0:
+		_poison_calm -= delta
+		if _poison_calm <= 0.0:
+			poison = maxf(poison - POISON_DECAY * delta, 0.0)
+			poison_changed.emit(poison / POISON_MAX, false)
+
+
+## Zıpkın zinciri: oyuncuyu bir noktaya doğru çeker.
+func apply_pull(to_pos: Vector3, speed := 16.0) -> void:
+	if _dead:
+		return
+	var d := to_pos - global_position
+	d.y = 0
+	var dist := d.length()
+	if dist < 1.6:
+		return
+	dismount()
+	_pull_vel = d / dist * speed
+	_pull_timer = (dist - 1.4) / speed
+
+
+## Can emme (Sülük): dokunulmazlık ve sarsıntı olmadan, öldürmez (1 canda durur).
+func drain(amount: float) -> void:
+	if _dead or health <= 1.0:
+		return
+	health = maxf(health - amount, 1.0)
+	health_changed.emit(health, max_health)
+
+
+func is_dashing() -> bool:
+	return _dash_timer > 0.0
+
+
+func is_airborne() -> bool:
+	return not on_ground
+
+
 func refill_potions() -> void:
 	potions = potion_max
 	inventory_changed.emit()
@@ -1314,6 +1397,9 @@ func revive(pos: Vector3) -> int:
 	_attack = {}
 	_rest_pose()
 	refill_potions()
+	poison = 0.0
+	poisoned_t = 0.0
+	poison_changed.emit(0.0, false)
 	health_changed.emit(health, max_health)
 	return lost
 
