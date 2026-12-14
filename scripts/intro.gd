@@ -446,7 +446,7 @@ func _shatter() -> void:
 		var a := TAU * k / 5.0 + 0.3
 		var end := at + Vector3(cos(a) * 30.0, -14.0, sin(a) * 30.0)
 		var mid := at + Vector3(cos(a) * 9.0, 5.0, sin(a) * 9.0)
-		var tw := create_tween()
+		var tw := s.create_tween()
 		tw.tween_property(s, "global_position", mid, 0.7).set_ease(Tween.EASE_OUT)
 		tw.tween_property(s, "global_position", end, 1.6).set_ease(Tween.EASE_IN)
 		tw.tween_callback(s.queue_free)
@@ -498,7 +498,7 @@ func _raise_dead() -> void:
 		sk.position = p
 		sk.visible = false
 		sk.rotation.y = PI + rng.randf_range(-0.6, 0.6)
-		var tw := create_tween()
+		var tw := sk.create_tween()
 		tw.tween_interval(0.3 + k * 0.35)
 		tw.tween_callback(sk.show)
 		tw.tween_property(sk, "position:y", 0.0, 1.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
@@ -592,7 +592,7 @@ func _fog(c: Color, alpha: float, count: int) -> void:
 		var plane := PlaneMesh.new()
 		plane.size = Vector2(rng.randf_range(10, 18), rng.randf_range(6, 10))
 		var f := MK.add(stage, plane, m, Vector3(rng.randf_range(-6, 6), 0.25 + k * 0.12, rng.randf_range(-6, 6)))
-		var tw := create_tween().set_loops()
+		var tw := f.create_tween().set_loops()  # düğüme bağlı: sahne temizlenince tween de ölür (yoksa sonsuz döngü)
 		var dx := rng.randf_range(1.5, 3.0) * (1 if k % 2 else -1)
 		tw.tween_property(f, "position:x", f.position.x + dx, rng.randf_range(5, 8)).set_trans(Tween.TRANS_SINE)
 		tw.tween_property(f, "position:x", f.position.x, rng.randf_range(5, 8)).set_trans(Tween.TRANS_SINE)
