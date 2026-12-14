@@ -808,12 +808,21 @@ func is_behind(pos: Vector3) -> bool:
 ## Kül Baltası: saniyede dps hasar veren yanma (vuruş gibi saldırıyı bozmaz).
 var burn_t := 0.0
 var burn_dps := 0.0
+var burn_col := Color(1.0, 0.55, 0.2)  # yanma / kanama / zehir sayısının rengi
 var _burn_acc := 0.0
 
 
-func ignite(dps: float, duration: float) -> void:
+func ignite(dps: float, duration: float, col := Color(1.0, 0.55, 0.2)) -> void:
 	burn_dps = maxf(burn_dps, dps)
 	burn_t = maxf(burn_t, duration)
+	burn_col = col
+
+
+## Batık Dişler: her isabet zehri biriktirir (en fazla cap hasar/sn), süre tazelenir.
+func envenom(add: float, duration: float, cap: float) -> void:
+	burn_dps = minf(burn_dps + add, cap)
+	burn_t = maxf(burn_t, duration)
+	burn_col = Color(0.55, 0.95, 0.35)
 
 
 func _tick_burn(delta: float) -> void:
@@ -823,7 +832,7 @@ func _tick_burn(delta: float) -> void:
 		var d := _burn_acc
 		_burn_acc = 0.0
 		hp -= d
-		FX.damage_number(get_parent(), global_position, d, false, Color(1.0, 0.55, 0.2))
+		FX.damage_number(get_parent(), global_position, d, false, burn_col)
 		_hp_bar.visible = not is_boss
 		_hp_bar.scale.x = max(hp / max_hp, 0.0)
 		if hp <= 0.0:

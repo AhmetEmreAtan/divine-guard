@@ -308,6 +308,7 @@ static func _add_weapon(root: Node3D, look: Dictionary, class_id: String) -> voi
 		"daggers":
 			for arm in [arm_r, arm_l]:
 				var d := Node3D.new()
+				d.name = "Weapon"  # player.equip_weapon seçilen hançerlerle değiştirir
 				d.position = hand
 				d.rotation_degrees = Vector3(-100, 0, 0)
 				arm.add_child(d)

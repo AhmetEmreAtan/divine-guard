@@ -7,6 +7,7 @@ extends RefCounted
 const CM := preload("res://scripts/character_model.gd")
 const MW := preload("res://scripts/mage_weapons.gd")
 const AW := preload("res://scripts/archer_weapons.gd")
+const JW := preload("res://scripts/judge_weapons.gd")
 
 const GOLD := Color("ffc93c")
 const IRON := Color("7d7f86")
@@ -90,6 +91,28 @@ const WEAPONS := {
 	"aurel_kanatlari": {"class": "isik_okcusu", "name": "Aurel'in Kanatları", "kind": "Efsanevi yay", "dmg": 1.6, "speed": 1.05, "reach": 24.0, "shield": false,
 		"style": "wings", "special": "rain", "source": "dungeon", "dungeon": "batik_kule",
 		"desc": "Sert atış hedef bölgeye 2 sn ışık oku yağdırır."},
+	# ---- İlahi Yargıç (çift hançer; reach m, temel 2,2)
+	"yemin_hancerleri": {"class": "ilahi_yargic", "name": "Yemin Hançerleri", "kind": "Çift hançer", "dmg": 1.0, "speed": 1.0, "reach": 2.2, "shield": false,
+		"style": "oath", "special": "", "source": "start",
+		"desc": "Yargıcın yemin ettiği gün aldığı hançerler. Dengeli, arkadan vuruş x1,5."},
+	"golge_disleri": {"class": "ilahi_yargic", "name": "Gölge Dişleri", "kind": "Çift şiş", "dmg": 0.85, "speed": 1.3, "reach": 2.0, "shield": false,
+		"style": "shadow", "special": "shadow", "source": "shop", "cost": 70,
+		"desc": "İnce ve çok hızlı. Arkadan vuruş x1,5 yerine x2."},
+	"hilal_pencesi": {"class": "ilahi_yargic", "name": "Hilal Pençeleri", "kind": "Kıvrık bıçak", "dmg": 1.05, "speed": 1.05, "reach": 2.3, "shield": false,
+		"arc": [160.0, 200.0], "style": "crescent", "special": "bleed", "source": "shop", "cost": 85,
+		"desc": "Geniş kesik. 3. kombo ve sert vuruş 4 sn kanatır."},
+	"zincir_oraklari": {"class": "ilahi_yargic", "name": "Zincir Orakları", "kind": "Zincirli orak", "dmg": 1.1, "speed": 0.85, "reach": 3.4, "shield": false,
+		"style": "sickle", "special": "hook", "source": "shop", "cost": 100,
+		"desc": "Zincirle uzağa savrulur. 3. kombo düşmanları yanına çeker."},
+	"terazi_hancerleri": {"class": "ilahi_yargic", "name": "Terazi Hançerleri", "kind": "Altın + gümüş hançer", "dmg": 1.2, "speed": 1.0, "reach": 2.2, "shield": false,
+		"style": "scales", "special": "scales", "source": "story", "giver": "tobi", "hearth": 3,
+		"desc": "Her isabet teraziyi doldurur; dolunca sonraki vuruş x2 vurur ve 6 can verir."},
+	"batik_disler": {"class": "ilahi_yargic", "name": "Batık Dişler", "kind": "Diş hançer", "dmg": 1.35, "speed": 1.0, "reach": 2.3, "shield": false,
+		"style": "sunken", "special": "venom", "source": "dungeon", "dungeon": "batik_kule",
+		"desc": "Deniz canavarının dişleri. Her isabet zehir biriktirir."},
+	"aurel_hukmu": {"class": "ilahi_yargic", "name": "Aurel'in Hükmü", "kind": "Efsanevi hançer", "dmg": 1.6, "speed": 1.1, "reach": 2.5, "shield": false,
+		"style": "verdict", "special": "verdict", "source": "dungeon", "dungeon": "kovuk_agaci",
+		"desc": "Arkadan vuruş ve sert vuruşta hedefin üstüne ışık kılıcı iner."},
 	"aurel_gozu": {"class": "isik_buyucusu", "name": "Aurel'in Gözü", "kind": "Efsanevi asa", "dmg": 1.6, "speed": 1.0, "reach": 16.0, "shield": false,
 		"style": "eye", "special": "beam", "source": "dungeon", "dungeon": "kovuk_agaci",
 		"desc": "Güneş halkasında süzülen kristal göz. Sert atış 1,5 sn süren, her şeyi delen ışık huzmesi."},
@@ -99,7 +122,8 @@ const ORDER := ["safak_disi", "safak_disi_arinmis", "muhafiz_gurzu", "kul_baltas
 const MAGE_ORDER := ["cirak_asasi", "kehanet_kuresi", "prizma_asasi", "yildiz_degnegi", "fener_asasi", "kul_koku", "aurel_gozu"]
 ## Her sınıfın başlangıç silahı (silahı olmayan sınıflar listede yok).
 const ARCHER_ORDER := ["yosun_yayi", "kuzgun_kanadi", "gunes_boynuzu", "yildiz_kirisi", "fenn_arbaleti", "fisilti_yayi", "aurel_kanatlari"]
-const START := {"kutsal_savasci": "safak_disi", "isik_buyucusu": "cirak_asasi", "isik_okcusu": "yosun_yayi"}
+const JUDGE_ORDER := ["yemin_hancerleri", "golge_disleri", "hilal_pencesi", "zincir_oraklari", "terazi_hancerleri", "batik_disler", "aurel_hukmu"]
+const START := {"kutsal_savasci": "safak_disi", "isik_buyucusu": "cirak_asasi", "isik_okcusu": "yosun_yayi", "ilahi_yargic": "yemin_hancerleri"}
 
 
 ## Sınıfın silah listesi (panel sırası). Silahı olmayan sınıf için boş.
@@ -111,6 +135,8 @@ static func order_for(class_id: String) -> Array:
 			return MAGE_ORDER
 		"isik_okcusu":
 			return ARCHER_ORDER
+		"ilahi_yargic":
+			return JUDGE_ORDER
 	return []
 
 
@@ -126,6 +152,7 @@ const GIFT_LINES := {
 	"elara_yemini": "Bunu Seren'in yanında muhafız olduğum gün taşırdım. Artık benim değil, Ocak'ın. Al, Alden.",
 	"fener_asasi": "Varkas'ın çırağıyken bu fenerle gece çalışırdım. Işığı hiç sönmedi. Artık senin yolunu aydınlatsın.",
 	"fenn_arbaleti": "Bunu denizin öbür yakasından getirdim, satarım diye. Kimse alamadı. Sende dursun, sis dağılınca ödersin.",
+	"terazi_hancerleri": "Kuyunun dibinde buldum! Biri altın biri gümüş, ikisi de parlıyor. Sen yargıçsın, sen tartarsın. Al!",
 	"bram_tirpani": "Tarlada ot biçerdim, sis geldi, tarla kalmadı. Elara kutsadı bunu. Sen daha iyi biçersin.",
 }
 
@@ -143,10 +170,17 @@ static func source_text(id: String) -> String:
 		"dungeon":
 			return "Zindan ödülü: %s" % {"unutulmus_mahzen": "Unutulmuş Mahzen", "kovuk_agaci": "Kovuk Ağacı", "batik_kule": "Batık Çan Kulesi"}.get(w["dungeon"], "zindan")
 		"story":
-			return "%s verir (Ocak Sv %d)" % [{"elara": "Rahibe Elara", "bram": "Bram", "fenn": "Tüccar Fenn"}.get(w["giver"], w["giver"]), w["hearth"]]
+			return "%s verir (Ocak Sv %d)" % [{"elara": "Rahibe Elara", "bram": "Bram", "fenn": "Tüccar Fenn", "tobi": "Tobi"}.get(w["giver"], w["giver"]), w["hearth"]]
 	return "Başlangıç silahı"
 
 
+
+
+## Yargıcın sol elindeki eş hançer (bazı çiftler aynalı ya da farklı renkte).
+static func build_left(id: String) -> Node3D:
+	var n := JW.build(id, true)
+	n.name = "Weapon"
+	return n
 
 
 static func build(id: String) -> Node3D:
@@ -160,6 +194,8 @@ static func _build(id: String) -> Node3D:
 		return MW.build(id)
 	if class_of(id) == "isik_okcusu":
 		return AW.build(id)
+	if class_of(id) == "ilahi_yargic":
+		return JW.build(id, false)
 	match id:
 		"safak_disi":
 			return CM._dawn_tooth(GOLD)

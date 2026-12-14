@@ -76,6 +76,8 @@ const WEAPON_BONUS := 0.10
 ## Sınıf silahları (scripts/weapon_data.gd): kuşanılan ve sahip olunanlar (sınıfın başlangıç silahıyla başlar)
 var weapon_id := "safak_disi"
 var owned_weapons: Array = ["safak_disi"]
+var _scale_n := 0  # Terazi Hançerleri: dolan isabet sayısı
+var _scale_ready := false
 var potions := 3
 const POTION_HEAL := 0.4  # en fazla canın %40'ı (T)
 const POTION_CD := 1.0
@@ -194,7 +196,7 @@ func _ready() -> void:
 	if WeaponData.has_weapons(class_id):
 		weapon_id = WeaponData.START[class_id]
 		owned_weapons = [weapon_id]
-		if class_id in ["isik_buyucusu", "isik_okcusu"]:
+		if class_id in ["isik_buyucusu", "isik_okcusu", "ilahi_yargic"]:
 			equip_weapon(weapon_id)  # asa sağ ele geçer / yay seçilen modelle değişir
 
 	# Hız güçlendirmesi açıkken karakterin etrafında yanan ışık
@@ -679,6 +681,12 @@ func _deal_hit(a: Dictionary) -> void:
 	var special: String = a.get("special", "")
 	if special == "reap" and a["kind"] == "heavy":
 		_reap_pull(a["reach"] + 1.5)
+	if special == "hook" and a.get("step", -1) == 2:
+		_reap_pull(a["reach"] + 0.5)
+	var scale_hit := special == "scales" and _scale_ready
+	if scale_hit:
+		bonus *= 2.0
+	var behind_hits: Array = []
 	for enemy in get_tree().get_nodes_in_group("enemies"):
 		var to: Vector3 = enemy.global_position - global_position
 		to.y = 0
@@ -690,13 +698,20 @@ func _deal_hit(a: Dictionary) -> void:
 		var mult := bonus
 		# Yargıç arkadan vurursa ek hasar
 		if class_id == "ilahi_yargic" and enemy.has_method("is_behind") and enemy.is_behind(global_position):
-			mult *= AttackData.BACKSTAB
+			mult *= a.get("backstab", AttackData.BACKSTAB)
+			behind_hits.append(enemy)
 		if special == "spirit" and enemy.get("is_spirit"):
 			mult *= 1.5
 		deal_damage(enemy, a["dmg"], dir, a["knock"], mult)
 		hits.append(enemy)
 		hit_any = true
 	if special != "":
+		a["behind"] = behind_hits
+		if scale_hit and hits.size() > 0:
+			_scale_ready = false
+			_scale_n = 0
+			heal(6.0)
+			FX.ring(get_parent(), global_position, Color(1.0, 0.95, 0.75, 0.9), 2.0, 0.35, true)
 		_weapon_special(a, hits)
 	if hit_any:
 		# Vuruş duraksaması (hit-stop): belgede 50-80 ms
@@ -877,7 +892,9 @@ func _apply_weapon(a: Dictionary) -> void:
 	for k in ["windup", "active", "recover"]:
 		a[k] /= w["speed"]
 	if a.has("reach"):
-		a["reach"] *= w["reach"] / 2.6
+		a["reach"] *= w["reach"] / (2.2 if class_id == "ilahi_yargic" else 2.6)
+	if w["special"] == "shadow":
+		a["backstab"] = 2.0
 	if w.has("arc"):
 		a["arc"] = w["arc"][1 if a["kind"] == "heavy" else 0]
 	a["style"] = w["style"]
@@ -1135,6 +1152,21 @@ func equip_weapon(id: String) -> void:
 		CharacterModel.set_bow_node_draw(w, 0.0)
 		inventory_changed.emit()
 		return
+	if class_id == "ilahi_yargic":
+		# Çift hançer: sağ ele seçilen, sol ele eşi
+		for c in _arm_l.get_children():
+			if c.name == "Weapon":
+				_arm_l.remove_child(c)
+				c.queue_free()
+		w.position = Vector3(0, -0.48, -0.02)
+		w.rotation_degrees = Vector3(-100, 0, 0)
+		_arm_r.add_child(w)
+		var lw := WeaponData.build_left(id)
+		lw.position = w.position
+		lw.rotation_degrees = w.rotation_degrees
+		_arm_l.add_child(lw)
+		inventory_changed.emit()
+		return
 	if class_id == "isik_buyucusu":
 		# Asa elde dik durur; kol kalkınca asa da öne eğilir
 		w.position = Vector3(0, -0.42, -0.04)
@@ -1179,6 +1211,32 @@ func _weapon_special(a: Dictionary, hits: Array) -> void:
 					to.y = 0
 					if to.length() <= r + e.radius:
 						deal_damage(e, a["dmg"] * 0.5, to.normalized() if to.length() > 0.01 else facing, 1.2)
+		"bleed":
+			if third or heavy:
+				for e in hits:
+					if is_instance_valid(e) and e.has_method("ignite"):
+						e.ignite(a["dmg"] * damage_mult() * 0.1, 4.0, Color(0.95, 0.2, 0.25))
+		"venom":
+			for e in hits:
+				if is_instance_valid(e) and e.has_method("envenom"):
+					e.envenom(a["dmg"] * damage_mult() * 0.05, 4.0, a["dmg"] * damage_mult() * 0.4)
+		"scales":
+			if not _scale_ready and hits.size() > 0:
+				_scale_n += hits.size()
+				if _scale_n >= 8:
+					_scale_ready = true
+					FX.ring(get_parent(), global_position, Color(1.0, 0.85, 0.4, 0.9), 1.5, 0.4, true)
+		"verdict":
+			var judged: Array = a.get("behind", []).duplicate()
+			if heavy:
+				judged = hits
+			for e in judged:
+				if is_instance_valid(e):
+					var target: Node3D = e
+					get_tree().create_timer(0.12).timeout.connect(func():
+						if is_instance_valid(target):
+							FX.bolt(get_parent(), target.global_position, Color(1.0, 0.95, 0.7, 0.95), 0.35)
+							deal_damage(target, a["dmg"] * 0.8, facing, 0.4))
 		"heal":
 			if third and hits.size() > 0:
 				heal(3.0 * hits.size())
@@ -1629,6 +1687,149 @@ func _shot_origin(dir: Vector3) -> Vector3:
 
 
 func _anim_judge(tw: Tween, kind: String, step: int, w: float, act: float) -> void:
+	match _attack.get("style", "oath"):
+		"shadow":
+			return _anim_judge_shadow(tw, kind, step, w, act)
+		"crescent":
+			return _anim_judge_crescent(tw, kind, step, w, act)
+		"sickle":
+			return _anim_judge_sickle(tw, kind, step, w, act)
+		"scales":
+			return _anim_judge_scales(tw, kind, step, w, act)
+		"sunken":
+			return _anim_judge_sunken(tw, kind, step, w, act)
+		"verdict":
+			return _anim_judge_verdict(tw, kind, step, w, act)
+	_anim_judge_oath(tw, kind, step, w, act)
+
+
+## Gölge Dişleri: kesik değil, şimşek gibi düz saplamalar; 3. vuruşta iki el art arda.
+func _anim_judge_shadow(tw: Tween, kind: String, step: int, w: float, act: float) -> void:
+	match [kind, step]:
+		["light", 0], ["light", 1]:
+			var arm := _arm_r if step == 0 else _arm_l
+			var sgn := 1.0 if step == 0 else -1.0
+			tw.tween_property(arm, "rotation_degrees", Vector3(30, 15 * sgn, 0), w)
+			tw.parallel().tween_property(_model, "rotation_degrees:y", -15.0 * sgn, w)
+			tw.tween_property(arm, "rotation_degrees", Vector3(95, -5 * sgn, 0), act).set_trans(Tween.TRANS_EXPO)
+			tw.parallel().tween_property(_model, "rotation_degrees:y", 15.0 * sgn, act)
+		["light", 2]:
+			_pose(tw, Vector3(30, 10, 0), Vector3(30, -10, 0), Vector3(6, 0, 0), w)
+			_pose(tw, Vector3(98, 0, 0), Vector3(25, -10, 0), Vector3(-6, 15, 0), act * 0.5, Tween.TRANS_EXPO)
+			_pose(tw, Vector3(30, 10, 0), Vector3(98, 0, 0), Vector3(-6, -15, 0), act * 0.5, Tween.TRANS_EXPO)
+		_:
+			# Gölgeden atılma: çömel, iki şişi birden sapla
+			_pose(tw, Vector3(-30, 10, 0), Vector3(-30, -10, 0), Vector3(20, 0, 0), w, Tween.TRANS_SINE)
+			tw.parallel().tween_property(_model, "scale", Vector3(1.0, 0.85, 1.0), w)
+			_pose(tw, Vector3(92, 5, 0), Vector3(92, -5, 0), Vector3(-20, 0, 0), act, Tween.TRANS_EXPO)
+			tw.parallel().tween_property(_model, "scale", Vector3.ONE, act)
+			tw.tween_callback(func(): FX.ring(get_parent(), global_position + facing * 1.5, Color(0.55, 0.4, 1.0, 0.7), 1.0, 0.2))
+
+
+## Hilal Pençeleri: geniş yay çizen kesikler; 3. vuruşta ve sert vuruşta kendi çevresinde döner.
+func _anim_judge_crescent(tw: Tween, kind: String, step: int, w: float, act: float) -> void:
+	if kind == "heavy" or step == 2:
+		var turns := 2.0 if kind == "heavy" else 1.0
+		_pose(tw, Vector3(80, 80, 30), Vector3(80, -80, -30), Vector3(0, -30, 0), w)
+		tw.tween_callback(_slash_arc.bind(-180.0, 180.0, 2.6, 5.0, act))
+		tw.tween_property(_model, "rotation_degrees:y", 360.0 * turns - 30.0, act * turns).set_trans(Tween.TRANS_QUAD)
+		tw.tween_callback(func(): _model.rotation_degrees.y = 0.0)
+		return
+	var sgn := 1.0 if step == 0 else -1.0
+	var arm := _arm_r if step == 0 else _arm_l
+	tw.tween_property(arm, "rotation_degrees", Vector3(70, -90 * sgn, -20 * sgn), w)
+	tw.parallel().tween_property(_model, "rotation_degrees:y", 25.0 * sgn, w)
+	tw.tween_callback(_slash_arc.bind(-80.0 * sgn, 80.0 * sgn, 2.3, 15.0 * sgn, act))
+	tw.tween_property(arm, "rotation_degrees", Vector3(70, 80 * sgn, 20 * sgn), act).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(_model, "rotation_degrees:y", -25.0 * sgn, act)
+
+
+## Zincir Orakları: orak zincirle başın üstünde döner, uzağa savrulur; 3. vuruşta iki orak geri çekilir.
+func _anim_judge_sickle(tw: Tween, kind: String, step: int, w: float, act: float) -> void:
+	match [kind, step]:
+		["light", 0], ["light", 1]:
+			var sgn := 1.0 if step == 0 else -1.0
+			var arm := _arm_r if step == 0 else _arm_l
+			tw.tween_property(arm, "rotation_degrees", Vector3(170, -40 * sgn, 0), w)
+			tw.tween_callback(_slash_arc.bind(-50.0 * sgn, 50.0 * sgn, 3.4, 60.0 * sgn, act))
+			tw.tween_property(arm, "rotation_degrees", Vector3(90, 30 * sgn, 0), act).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		["light", 2]:
+			_pose(tw, Vector3(100, 10, 0), Vector3(100, -10, 0), Vector3(-4, 0, 0), w)
+			tw.tween_callback(_slash_arc.bind(-40.0, 40.0, 3.6, 0.0, act))
+			_pose(tw, Vector3(30, -50, 0), Vector3(30, 50, 0), Vector3(10, 0, 0), act, Tween.TRANS_BACK, Tween.EASE_IN)
+		_:
+			# İki orak başın üstünde döner, sonra çevreye savrulur
+			_pose(tw, Vector3(175, 0, 0), Vector3(175, 0, 0), null, w * 0.5)
+			tw.tween_property(_model, "rotation_degrees:y", 180.0, w * 0.5)
+			tw.tween_callback(_slash_arc.bind(-180.0, 180.0, 3.6, 0.0, act))
+			_pose(tw, Vector3(90, 90, 0), Vector3(90, -90, 0), Vector3(0, 360, 0), act, Tween.TRANS_LINEAR)
+			tw.tween_callback(func(): _model.rotation_degrees.y = 0.0)
+
+
+## Terazi Hançerleri: altın ve gümüş sırayla yukarıdan iner; sert vuruşta iki hançer X çizer.
+func _anim_judge_scales(tw: Tween, kind: String, step: int, w: float, act: float) -> void:
+	match [kind, step]:
+		["light", 0], ["light", 1]:
+			var arm := _arm_r if step == 0 else _arm_l
+			var sgn := 1.0 if step == 0 else -1.0
+			tw.tween_property(arm, "rotation_degrees", Vector3(165, 10 * sgn, 0), w)
+			tw.tween_callback(_slash_arc.bind(10.0 * sgn, -10.0 * sgn, 2.2, 90.0, act))
+			tw.tween_property(arm, "rotation_degrees", Vector3(45, -10 * sgn, 0), act).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_IN)
+		["light", 2]:
+			_pose(tw, Vector3(160, 30, 0), Vector3(40, -20, 0), Vector3(4, 0, 0), w * 0.5)
+			_pose(tw, Vector3(40, -20, 0), Vector3(160, -30, 0), null, w * 0.5, Tween.TRANS_EXPO)
+			tw.tween_callback(_slash_arc.bind(-20.0, 20.0, 2.4, 90.0, act))
+			_pose(tw, Vector3(40, 20, 0), Vector3(40, -20, 0), Vector3(-10, 0, 0), act, Tween.TRANS_EXPO, Tween.EASE_IN)
+		_:
+			_pose(tw, Vector3(150, -40, 30), Vector3(150, 40, -30), Vector3(8, 0, 0), w)
+			tw.tween_callback(_slash_arc.bind(-50.0, 50.0, 2.6, 45.0, act))
+			tw.tween_callback(_slash_arc.bind(50.0, -50.0, 2.6, -45.0, act))
+			_pose(tw, Vector3(50, 40, -10), Vector3(50, -40, 10), Vector3(-14, 0, 0), act, Tween.TRANS_EXPO, Tween.EASE_IN)
+
+
+## Batık Dişler: canavar ısırığı gibi; bir el yukarıdan bir el aşağıdan kapanır.
+func _anim_judge_sunken(tw: Tween, kind: String, step: int, w: float, act: float) -> void:
+	match [kind, step]:
+		["light", 0], ["light", 1]:
+			var arm := _arm_r if step == 0 else _arm_l
+			tw.tween_property(arm, "rotation_degrees", Vector3(170, 0, 0), w)
+			tw.parallel().tween_property(_model, "rotation_degrees:x", 8.0, w)
+			tw.tween_property(arm, "rotation_degrees", Vector3(55, 0, 0), act).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_IN)
+			tw.parallel().tween_property(_model, "rotation_degrees:x", -10.0, act)
+		_:
+			# Çene: sağ yukarıdan, sol aşağıdan kapanır
+			var big := kind == "heavy"
+			_pose(tw, Vector3(170, 10, 0), Vector3(-20, -10, 0), Vector3(12 if big else 6, 0, 0), w, Tween.TRANS_SINE)
+			tw.tween_callback(_slash_arc.bind(0.0, 0.0, 2.3, 90.0, act))
+			_pose(tw, Vector3(80, 5, 0), Vector3(80, -5, 0), Vector3(-18 if big else -10, 0, 0), act, Tween.TRANS_EXPO, Tween.EASE_IN)
+			tw.tween_callback(func(): FX.ring(get_parent(), global_position + facing * 1.4, Color(0.55, 0.95, 0.35, 0.7), 1.1, 0.25))
+
+
+## Aurel'in Hükmü: zarif, dönerek kesikler; sert vuruşta havaya sıçrayıp iki ışık namlusuyla iner.
+func _anim_judge_verdict(tw: Tween, kind: String, step: int, w: float, act: float) -> void:
+	match [kind, step]:
+		["light", 0], ["light", 1]:
+			var sgn := 1.0 if step == 0 else -1.0
+			var arm := _arm_r if step == 0 else _arm_l
+			tw.tween_property(arm, "rotation_degrees", Vector3(110, -60 * sgn, -20 * sgn), w)
+			tw.tween_callback(_slash_arc.bind(-70.0 * sgn, 70.0 * sgn, 2.5, 30.0 * sgn, act))
+			tw.tween_property(arm, "rotation_degrees", Vector3(40, 60 * sgn, 20 * sgn), act).set_ease(Tween.EASE_OUT)
+			tw.parallel().tween_property(_model, "rotation_degrees:y", -40.0 * sgn, act)
+		["light", 2]:
+			_pose(tw, Vector3(90, 90, 0), Vector3(90, -90, 0), Vector3(0, -20, 0), w)
+			tw.tween_callback(_slash_arc.bind(-120.0, 120.0, 2.7, 0.0, act))
+			_pose(tw, Vector3(90, -60, 0), Vector3(90, 60, 0), Vector3(0, 340, 0), act, Tween.TRANS_QUAD)
+			tw.tween_callback(func(): _model.rotation_degrees.y = 0.0)
+		_:
+			_pose(tw, Vector3(175, 20, 0), Vector3(175, -20, 0), Vector3(-15, 0, 0), w, Tween.TRANS_SINE)
+			tw.parallel().tween_callback(func(): _speed_light.visible = true)
+			_pose(tw, Vector3(70, 0, 0), Vector3(70, 0, 0), Vector3(22, 0, 0), act, Tween.TRANS_EXPO, Tween.EASE_IN)
+			tw.tween_callback(func():
+				FX.ring(get_parent(), global_position + facing * 1.6, Color(1.0, 0.92, 0.6, 0.9), 1.8, 0.3)
+				_speed_light.visible = speed_timer > 0.0)
+
+
+func _anim_judge_oath(tw: Tween, kind: String, step: int, w: float, act: float) -> void:
 	match [kind, step]:
 		["light", 0]:
 			tw.tween_property(_arm_r, "rotation_degrees", Vector3(50, -70, -10), w)
@@ -1663,6 +1864,7 @@ func _rest_pose() -> void:
 	_anim.tween_property(_arm_r, "rotation_degrees", Vector3.ZERO, 0.15)
 	_anim.tween_property(_arm_l, "rotation_degrees", Vector3.ZERO, 0.15)
 	_anim.tween_property(_model, "rotation_degrees", Vector3.ZERO, 0.15)
+	_anim.tween_property(_model, "scale", Vector3.ONE, 0.15)
 	var bow: Node3D = _model.get_node_or_null("ArmL/Bow")
 	if bow:
 		_anim.tween_property(bow, "rotation_degrees", Vector3.ZERO, 0.15)

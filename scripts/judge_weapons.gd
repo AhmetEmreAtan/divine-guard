@@ -1,5 +1,5 @@
 extends RefCounted
-## İlahi Yargıç hançer adayları (taslak, kullanıcıyla seçilecek).
+## İlahi Yargıç hançerlerinin 3D modelleri. Veriler scripts/weapon_data.gd (class "ilahi_yargic").
 ## build(id, left) -> Node3D: kabza orijinde, namlu +Y yönüne uzanır. left = sol eldeki eş (bazı çiftler farklı).
 
 const CM := preload("res://scripts/character_model.gd")

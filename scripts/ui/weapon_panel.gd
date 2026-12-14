@@ -227,7 +227,7 @@ func _refresh() -> void:
 	var id: String = _order[_sel]
 	var w := WeaponData.info(id)
 	_name.text = w["name"]
-	_kind.text = w["kind"] if _mage else w["kind"] + ("  ·  kalkansız" if not w["shield"] else "  ·  kalkanla")
+	_kind.text = w["kind"] + ("  ·  kalkansız" if not w["shield"] else "  ·  kalkanla") if player.class_id == "kutsal_savasci" else w["kind"]
 	_source.text = WeaponData.source_text(id)
 	_desc.text = w["desc"]
 	for k in _bars:
@@ -269,6 +269,9 @@ func _refresh() -> void:
 				mid = 0.0
 				m.rotation_degrees = Vector3(0, 90, 0)  # yayı yandan göster
 			m.position.y = 0.85 - mid * m.scale.y
+		elif player.class_id == "ilahi_yargic":
+			m.scale = Vector3.ONE * 2.1
+			m.position.y = 0.85 - 0.28 * 2.1
 		else:
 			m.position.y = 0.85 - 0.8
 		_pivot.add_child(m)
